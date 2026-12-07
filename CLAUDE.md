@@ -87,6 +87,27 @@ One session per course per day (Asia/Karachi date), never into another day
 - end_old_sessions(p_course_id, p_include_today) is internal: anon /
   authenticated cannot execute it.
 
+Geofencing (sql/geofencing.sql, test: sql/test_geofencing.sql):
+- Columns: sessions.teacher_lat / teacher_lng / teacher_accuracy,
+  courses.geofence_radius_m (default 100, CHECK 50-300),
+  attendance.distance_m (student's distance; null = no geofence).
+- start_session saves the teacher's location (new, running or resumed
+  session); without a location (admin) the saved one is kept.
+- mark_attendance: all old checks first (QR/today, enrolled, already
+  marked, proxy checks), then - only if the session has a teacher
+  location - MOCK_LOCATION (HIGH alert), LOCATION_REQUIRED,
+  LOCATION_INACCURATE (> 100 m), OUT_OF_RANGE (distance > course radius,
+  LOW alert with distance_m / radius_m / accuracy_m in details). The
+  distance is calculated on the server: geo_distance_m() (haversine,
+  internal, app cannot call it). No teacher location (admin session) ->
+  geofence skipped.
+- Exactly ONE version of start_session and mark_attendance (the old
+  1-argument / 2-argument versions were dropped).
+- App: lib/services/location_service.dart (geolocator, high accuracy,
+  10 s timeout; fake GPS = geolocator Position.isMocked). Teacher Start
+  Class needs a location ("Location locked (±X m)" badge, "Try again" on
+  GPS off / permission denied). Admin > Courses edits the radius.
+
 RLS: student sees own data; teacher sees own courses; admin sees all.
 Profiles: teacher/admin can read all profiles. Only admin can update profiles.
 Realtime is enabled on attendance and audit_logs.
@@ -107,13 +128,19 @@ A trigger creates a profiles row (role 'student') on every signup.
 
 RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
 (param names verified from the database)
-- start_session(p_course_id uuid) -> {ok, code 'STARTED', session_id, token, expires_at}
+- start_session(p_course_id uuid, p_lat, p_lng, p_accuracy double precision
+  default null) -> {ok, code 'STARTED', session_id, token, expires_at, resumed}
   (the QR value is under the key "token", not "qr_token")
+  Teachers must send a location: LOCATION_REQUIRED / LOCATION_INACCURATE
+  (accuracy > 100 m). The admin may start without one.
 - refresh_qr_token(p_session_id uuid) -> {ok, token, ...}   (teacher app calls every 30s)
-- mark_attendance(p_token text, p_device_id text) -> codes:
+- mark_attendance(p_token text, p_device_id text, p_lat, p_lng, p_accuracy
+  double precision default null, p_is_mock boolean default false) -> codes:
   MARKED, INVALID_QR, NOT_ENROLLED, ALREADY_MARKED, NO_DEVICE_ID,
   NOT_AUTHENTICATED, DEVICE_MULTI_STUDENT / DEVICE_MISMATCH /
-  DEVICE_ALREADY_BOUND (all shown as "phone not registered" in the app).
+  DEVICE_ALREADY_BOUND (all shown as "phone not registered" in the app),
+  MOCK_LOCATION, LOCATION_REQUIRED, LOCATION_INACCURATE, OUT_OF_RANGE
+  (+ distance_m, radius_m).
   Row present/late -> ALREADY_MARKED; row absent/excused -> updated to
   present (MARKED); no row -> inserted (MARKED). DEVICE_MULTI_STUDENT only
   counts another student's present/late row with the same phone.
@@ -135,10 +162,12 @@ CS-301 Mobile App Development, CS-302 Database Systems
 All 3 students are enrolled in both courses.
 
 ## Packages already installed
-supabase_flutter, device_info_plus, mobile_scanner, qr_flutter, local_auth
+supabase_flutter, device_info_plus, mobile_scanner, qr_flutter, local_auth,
+shared_preferences, geolocator
 
 ## Android setup needed
-- AndroidManifest: INTERNET, CAMERA, USE_BIOMETRIC permissions
+- AndroidManifest: INTERNET, CAMERA, USE_BIOMETRIC, ACCESS_FINE_LOCATION,
+  ACCESS_COARSE_LOCATION permissions
 - MainActivity must extend FlutterFragmentActivity (for local_auth)
 
 ## Folder structure (lib/)
@@ -155,6 +184,8 @@ screens/{auth,student,teacher,admin}/, widgets/
   Reset Device
 - Admin: Dashboard, Courses, Users/Roles, Enrollments, Students
   (no Alerts: proxy alerts are for the course's teacher only)
+  Built: Teachers, Students, Student Devices, Courses (geofence radius
+  only: lib/screens/admin/admin_courses_screen.dart).
 
 ## How to work with me
 - Work in small steps. One feature at a time, then stop and tell me how

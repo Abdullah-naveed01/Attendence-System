@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.CAMERA"/>
     <!-- Fingerprint / face verification -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
+    <!-- Location for geofencing (teacher's classroom position, student distance) -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
 
     <application
         android:label="Smart Attendance"

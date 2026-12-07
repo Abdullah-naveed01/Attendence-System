@@ -66,6 +66,8 @@ class _AlertDetailScreenState extends State<AlertDetailScreen> {
           if (alert.ownerId != null || alert.isDeviceProblem)
             _row(alert.ownerLabel,
                 alert.ownerName ?? 'Not registered to any student'),
+          if (alert.distanceText != null)
+            _row('Distance', alert.distanceText!),
           _row('Course', alert.courseCode ?? '-'),
           _row('Date', formatDate(alert.createdAt)),
           _row('Time', formatTime(alert.createdAt)),

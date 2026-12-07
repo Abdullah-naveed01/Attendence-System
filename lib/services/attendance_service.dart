@@ -3,6 +3,7 @@ import '../models/attendance_record_models.dart';
 import '../models/course_attendance.dart';
 import '../models/marked_class.dart';
 import '../models/session_record.dart';
+import 'location_service.dart';
 
 // The server's answer to mark_attendance.
 class MarkResult {
@@ -14,13 +15,21 @@ class MarkResult {
   bool get isMarked => code == 'MARKED';
 }
 
-// Attendance calls. The app sends only the QR token and the Android ID;
-// the server decides whether the attendance is valid.
+// Attendance calls. The app sends the QR token, the Android ID and the
+// phone's location; the server decides whether the attendance is valid
+// (including the distance to the teacher - geofencing).
 class AttendanceService {
-  Future<MarkResult> markAttendance(String qrToken, String? deviceId) async {
+  // [location] is null if it could not be read; the server then answers
+  // LOCATION_REQUIRED (unless the class has no geofence).
+  Future<MarkResult> markAttendance(String qrToken, String? deviceId,
+      {LocationFix? location}) async {
     final result = await supabase.rpc('mark_attendance', params: {
       'p_token': qrToken,
       'p_device_id': deviceId,
+      'p_lat': location?.lat,
+      'p_lng': location?.lng,
+      'p_accuracy': location?.accuracy,
+      'p_is_mock': location?.isMocked ?? false,
     });
 
     if (result is! Map) {

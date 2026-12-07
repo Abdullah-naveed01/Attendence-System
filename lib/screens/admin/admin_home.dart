@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/profile.dart';
 import '../../services/auth_service.dart';
+import 'admin_courses_screen.dart';
 import 'admin_students_screen.dart';
 import 'student_devices_screen.dart';
 import 'teachers_screen.dart';
@@ -54,6 +55,13 @@ class AdminHome extends StatelessWidget {
             title: 'Student Devices',
             subtitle: 'Registered phones and Reset Device',
             screen: const StudentDevicesScreen(),
+          ),
+          _toolCard(
+            context,
+            icon: Icons.location_on_outlined,
+            title: 'Courses',
+            subtitle: 'Classroom radius (geofence) per course',
+            screen: const AdminCoursesScreen(),
           ),
         ],
       ),

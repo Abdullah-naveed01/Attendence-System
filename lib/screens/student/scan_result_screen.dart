@@ -63,6 +63,30 @@ class ScanResultScreen extends StatelessWidget {
       case 'ALREADY_MARKED':
         return const _ResultStyle(Icons.info, Colors.blue, 'Already Marked',
             'Your attendance for this class is already recorded.', false);
+      // ----- Geofencing (the server measures the distance to the teacher) -----
+      case 'OUT_OF_RANGE':
+        final distance = (data['distance_m'] as num?)?.round();
+        return _ResultStyle(
+            Icons.wrong_location,
+            Colors.red,
+            'Not in the classroom',
+            distance == null
+                ? 'You are not in the classroom.'
+                : 'You are not in the classroom ($distance m away).',
+            true);
+      case 'MOCK_LOCATION':
+        return const _ResultStyle(Icons.gps_off, Colors.red, 'Fake GPS',
+            'Fake GPS detected. Attendance blocked.', false);
+      case 'LOCATION_REQUIRED':
+        return const _ResultStyle(Icons.location_off, Colors.orange,
+            'Location needed', 'Turn on location and allow permission.', true);
+      case 'LOCATION_INACCURATE':
+        return const _ResultStyle(
+            Icons.location_searching,
+            Colors.orange,
+            'Location not accurate',
+            'Location not accurate. Turn on high accuracy and try again.',
+            true);
       case 'NOT_ENROLLED':
         return const _ResultStyle(
             Icons.block,

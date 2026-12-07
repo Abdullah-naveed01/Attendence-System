@@ -5,6 +5,8 @@ class Course {
   final String code;
   final String semester;
   final String? teacherId;
+  // Geofence: how far (metres) a student may be from the teacher.
+  final int geofenceRadiusM;
 
   Course({
     required this.id,
@@ -12,6 +14,7 @@ class Course {
     required this.code,
     required this.semester,
     this.teacherId,
+    this.geofenceRadiusM = 100,
   });
 
   // Converts the Map returned by Supabase into a Course object.
@@ -23,6 +26,8 @@ class Course {
       // semester may be stored as a number or text; we keep it as text.
       semester: (map['semester'] ?? '').toString(),
       teacherId: map['teacher_id'] as String?,
+      // 100 m (the database default) if the query did not select it
+      geofenceRadiusM: (map['geofence_radius_m'] as num?)?.toInt() ?? 100,
     );
   }
 }

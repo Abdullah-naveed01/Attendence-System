@@ -6,6 +6,7 @@ import '../../models/marked_class.dart';
 import '../../services/attendance_service.dart';
 import '../../services/biometric_service.dart';
 import '../../services/device_service.dart';
+import '../../services/location_service.dart';
 import 'scan_result_screen.dart';
 
 // The steps this screen goes through, in order.
@@ -19,8 +20,10 @@ enum _Step {
 // Scan screen:
 // 1) verify the user with fingerprint / PIN (skipped if the phone has no lock)
 // 2) scan the teacher's QR with the camera (stops after the first QR)
-// 3) send the QR token + Android ID to mark_attendance
-// 4) show the result screen
+// 3) read the phone's location (high accuracy, max 10 s) - geofencing
+// 4) send the QR token + Android ID + location + "fake GPS" flag to
+//    mark_attendance (the server checks the distance to the teacher)
+// 5) show the result screen
 class ScanQrScreen extends StatefulWidget {
   const ScanQrScreen({super.key});
 
@@ -32,6 +35,10 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   final _biometricService = BiometricService();
   final _deviceService = DeviceService();
   final _attendanceService = AttendanceService();
+  final _locationService = LocationService();
+
+  // Text under the spinner while submitting
+  String _busyText = 'Marking attendance...';
 
   // Only look for QR codes (faster, ignores other barcodes).
   final _scannerController = MobileScannerController(
@@ -93,15 +100,31 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
     }
     if (token == null) return;
 
-    setState(() => _step = _Step.submitting);
+    setState(() {
+      _step = _Step.submitting;
+      _busyText = 'Getting your location...';
+    });
     await _scannerController.stop();
+
+    // Location for the geofence. If it cannot be read we send none and
+    // the SERVER decides (LOCATION_REQUIRED, or fine if the class has no
+    // geofence, e.g. started by the admin).
+    LocationFix? location;
+    try {
+      location = await _locationService.getCurrentLocation();
+    } on LocationProblem catch (problem) {
+      debugPrint('No location: ${problem.message}');
+    }
+    if (!mounted) return;
+    setState(() => _busyText = 'Marking attendance...');
 
     MarkResult? result;
     MarkedClass? markedClass; // which class it was marked for (if MARKED)
     String? errorMessage;
     try {
       final deviceId = await _deviceService.getAndroidId();
-      result = await _attendanceService.markAttendance(token.trim(), deviceId);
+      result = await _attendanceService.markAttendance(token.trim(), deviceId,
+          location: location);
       if (result.isMarked) {
         markedClass = await _attendanceService.getMyLastAttendance();
       }
@@ -211,14 +234,14 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
         if (_step == _Step.submitting)
           Container(
             color: Colors.black54,
-            child: const Center(
+            child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircularProgressIndicator(color: Colors.white),
-                  SizedBox(height: 12),
-                  Text('Marking attendance...',
-                      style: TextStyle(color: Colors.white)),
+                  const CircularProgressIndicator(color: Colors.white),
+                  const SizedBox(height: 12),
+                  Text(_busyText,
+                      style: const TextStyle(color: Colors.white)),
                 ],
               ),
             ),

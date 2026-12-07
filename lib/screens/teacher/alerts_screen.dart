@@ -114,6 +114,7 @@ class _AlertsScreenState extends State<AlertsScreen> {
       'Account: ${alert.accountName ?? '-'}',
       if (alert.ownerId != null)
         '${alert.ownerLabel}: ${alert.ownerName}',
+      if (alert.distanceText != null) 'Distance: ${alert.distanceText}',
       '${alert.courseCode ?? '-'}  •  '
           '${formatDate(alert.createdAt)}  ${formatTime(alert.createdAt)}',
     ].join('\n');

@@ -5,12 +5,16 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/rpc_error.dart';
 import '../../models/course.dart';
+import '../../services/location_service.dart';
 import '../../services/session_service.dart';
 import 'live_attendance_list.dart';
 import 'manual_attendance_screen.dart';
 
 // The live class screen:
-// - calls start_session as soon as it opens
+// - first reads the teacher's location (geofencing); without it the class
+//   does not start (clear message + "Try again")
+// - calls start_session with that location
+// - shows "Location locked (±X m)"
 // - shows a large QR code (containing only the qr_token)
 // - gets a new QR from refresh_qr_token every 30 seconds
 // - "End Class" calls end_session and returns to Home
@@ -27,6 +31,11 @@ class _SessionScreenState extends State<SessionScreen> {
   static const int refreshSeconds = 30;
 
   final _sessionService = SessionService();
+  final _locationService = LocationService();
+
+  bool _gettingLocation = false; // reading GPS before starting
+  LocationProblem? _locationProblem; // GPS off / permission denied / timeout
+  LocationFix? _location; // the location sent with start_session
 
   String? _sessionId; // null = the session has not started yet
   String? _qrToken;
@@ -54,10 +63,34 @@ class _SessionScreenState extends State<SessionScreen> {
 
   // ---------- Start ----------
   Future<void> _startSession() async {
-    setState(() => _startError = null);
+    setState(() {
+      _startError = null;
+      _locationProblem = null;
+      _gettingLocation = true;
+    });
 
+    // 1) The teacher's location (the classroom position). Required.
+    final LocationFix location;
     try {
-      final started = await _sessionService.startSession(widget.course.id);
+      location = await _locationService.getCurrentLocation();
+    } on LocationProblem catch (problem) {
+      if (!mounted) return;
+      setState(() {
+        _locationProblem = problem;
+        _gettingLocation = false;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _location = location;
+      _gettingLocation = false;
+    });
+
+    // 2) Start the class on the server with that location.
+    try {
+      final started = await _sessionService.startSession(widget.course.id,
+          location: location);
 
       // If the teacher left the screen while it was loading,
       // end the session that was just created.
@@ -203,6 +236,11 @@ class _SessionScreenState extends State<SessionScreen> {
   }
 
   Widget _buildBody() {
+    // Location could not be read: the class is not started
+    if (_locationProblem != null) {
+      return _buildLocationProblem(_locationProblem!);
+    }
+
     // Starting failed
     if (_startError != null) {
       return Center(
@@ -231,13 +269,15 @@ class _SessionScreenState extends State<SessionScreen> {
 
     // Still starting
     if (_sessionId == null || _qrToken == null) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            CircularProgressIndicator(),
-            SizedBox(height: 12),
-            Text('Starting class...'),
+            const CircularProgressIndicator(),
+            const SizedBox(height: 12),
+            Text(_gettingLocation
+                ? 'Getting your location...'
+                : 'Starting class...'),
           ],
         ),
       );
@@ -255,6 +295,15 @@ class _SessionScreenState extends State<SessionScreen> {
           ),
           const SizedBox(height: 4),
           const Text('Students: scan this QR code'),
+          // The classroom position students are measured against
+          if (_location != null) ...[
+            const SizedBox(height: 8),
+            _badge(
+              Icons.location_on,
+              Colors.green,
+              'Location locked (±${_location!.accuracy.round()} m)',
+            ),
+          ],
           // Shown when today's earlier class was reopened
           if (_resumed) ...[
             const SizedBox(height: 8),
@@ -363,6 +412,68 @@ class _SessionScreenState extends State<SessionScreen> {
             courseId: widget.course.id,
           ),
         ],
+      ),
+    );
+  }
+
+  // Small rounded label, e.g. "Location locked (±8 m)".
+  Widget _badge(IconData icon, Color color, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: color),
+          const SizedBox(width: 6),
+          Flexible(child: Text(text, style: TextStyle(color: color))),
+        ],
+      ),
+    );
+  }
+
+  // GPS off / permission denied / timeout: explain and offer "Try again".
+  Widget _buildLocationProblem(LocationProblem problem) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.location_off, size: 60, color: Colors.red),
+            const SizedBox(height: 12),
+            const Text(
+              'Location is needed to start the class',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            Text(problem.message, textAlign: TextAlign.center),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              icon: const Icon(Icons.refresh),
+              label: const Text('Try again'),
+              onPressed: _startSession,
+            ),
+            if (problem.kind == LocationProblemKind.serviceOff)
+              TextButton(
+                onPressed: _locationService.openLocationSettings,
+                child: const Text('Open location settings'),
+              ),
+            if (problem.kind == LocationProblemKind.deniedForever)
+              TextButton(
+                onPressed: _locationService.openAppSettings,
+                child: const Text('Open app settings'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Back'),
+            ),
+          ],
+        ),
       ),
     );
   }

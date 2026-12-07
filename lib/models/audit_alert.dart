@@ -13,6 +13,7 @@ class AuditAlert {
   final String? ownerName;
   final String? courseCode;
   final String? deviceId;
+  final Map<String, dynamic> details; // extra info, e.g. distance_m
 
   AuditAlert({
     required this.id,
@@ -26,9 +27,19 @@ class AuditAlert {
     this.ownerName,
     this.courseCode,
     this.deviceId,
+    this.details = const {},
   });
 
   bool get isHigh => severity == 'high';
+
+  // OUT_OF_RANGE: how far the student was, and the allowed radius.
+  int? get distanceM => (details['distance_m'] as num?)?.round();
+  int? get radiusM => (details['radius_m'] as num?)?.round();
+
+  // e.g. "512 m away (limit 100 m)"; null if there is no distance.
+  String? get distanceText => distanceM == null
+      ? null
+      : '$distanceM m away${radiusM == null ? '' : ' (limit $radiusM m)'}';
 
   // Human-readable event name.
   String get title => alertTitle(eventType);
@@ -66,6 +77,9 @@ class AuditAlert {
       ownerName: _nameOf(ownerId, owner),
       courseCode: course?['code']?.toString(),
       deviceId: map['device_id'] as String?,
+      details: map['details'] is Map
+          ? Map<String, dynamic>.from(map['details'] as Map)
+          : const {},
     );
   }
 
@@ -95,6 +109,10 @@ String alertTitle(String eventType) {
       return 'Not enrolled';
     case 'DEVICE_RESET':
       return 'Device reset';
+    case 'OUT_OF_RANGE': // low severity -> grey
+      return 'Scanned outside the classroom';
+    case 'MOCK_LOCATION': // high severity -> red
+      return 'Fake GPS detected';
     default:
       return eventType;
   }

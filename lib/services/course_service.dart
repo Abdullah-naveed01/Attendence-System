@@ -34,4 +34,23 @@ class CourseService {
     courses.sort((a, b) => a.code.compareTo(b.code));
     return courses;
   }
+
+  // ADMIN: every course, sorted by code (RLS lets only the admin see all).
+  Future<List<Course>> getAllCourses() async {
+    final rows = await supabase.from('courses').select().order('code');
+    return rows.map((row) => Course.fromMap(row)).toList();
+  }
+
+  // ADMIN: change a course's geofence radius (50-300 m; the database
+  // refuses other values). Throws if no row was changed (e.g. not admin).
+  Future<void> updateGeofenceRadius(String courseId, int radiusM) async {
+    final rows = await supabase
+        .from('courses')
+        .update({'geofence_radius_m': radiusM})
+        .eq('id', courseId)
+        .select('id');
+    if (rows.isEmpty) {
+      throw Exception('The radius was not saved (only the admin can change it).');
+    }
+  }
 }

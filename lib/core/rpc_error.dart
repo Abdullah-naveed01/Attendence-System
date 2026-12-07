@@ -48,6 +48,10 @@ String rpcMessage(String code) {
       return 'This course code already exists.';
     case 'NOT_A_TEACHER':
       return 'This account is not a teacher.';
+    case 'LOCATION_REQUIRED':
+      return 'Turn on location and allow permission.';
+    case 'LOCATION_INACCURATE':
+      return 'Location not accurate. Turn on high accuracy and try again.';
     default:
       return 'Server error: $code';
   }
