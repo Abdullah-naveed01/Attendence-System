@@ -1,4 +1,5 @@
 -- =====================================================================
+-- (Updated for geofencing: the teacher and students now send a location.)
 -- TEST for session_one_day_only.sql   (rolls back - NOTHING IS KEPT)
 -- Run AFTER session_one_day_only.sql.
 -- The DO block ENDS WITH AN ERROR ON PURPOSE: that undoes everything it
@@ -69,7 +70,7 @@ begin
 
   -- 1. Teacher starts today -> yesterday's session is ended, NEW one created
   perform pg_temp.act_as(t_a);
-  r := public.start_session(c);
+  r := public.start_session(c, 31.5204, 74.3587, 10);
   new_sess := (r->>'session_id')::uuid;
   perform pg_temp.act_as_db();
   select ended_at into ended from sessions where id = old_sess;
@@ -88,7 +89,7 @@ begin
   -- 2. Same day: end + start again -> SAME session (resume unchanged)
   perform pg_temp.act_as(t_a);
   r := public.end_session(new_sess);
-  r := public.start_session(c);
+  r := public.start_session(c, 31.5204, 74.3587, 10);
   report := report || pg_temp.chk('2. end + start again today -> SAME session, resumed',
     (r->>'session_id')::uuid = new_sess and (r->>'resumed')::boolean, r::text);
   perform pg_temp.act_as_db();
@@ -97,7 +98,7 @@ begin
 
   -- 3. Today's QR works
   perform pg_temp.act_as(s2);
-  r := public.mark_attendance(r->>'token', 'ZZ-P2');
+  r := public.mark_attendance(r->>'token', 'ZZ-P2', 31.5204, 74.3587, 10, false);
   report := report || pg_temp.chk('3. today''s QR -> MARKED', r->>'code' = 'MARKED', r->>'code');
 
   -- 4. QR of a session from YESTERDAY that is still active -> rejected

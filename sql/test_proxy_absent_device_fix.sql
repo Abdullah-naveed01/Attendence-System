@@ -1,4 +1,5 @@
 -- =====================================================================
+-- (Updated for geofencing: the teacher and students now send a location.)
 -- TEST for proxy_absent_device_fix.sql   (rolls back - NOTHING IS KEPT)
 -- Run AFTER proxy_absent_device_fix.sql.
 -- The DO block ENDS WITH AN ERROR ON PURPOSE: that undoes everything it
@@ -71,20 +72,20 @@ begin
             least((pk_now + interval '30 minutes')::time, time '23:59:00'));
 
   perform pg_temp.act_as(t_a);
-  r := public.start_session(c);
+  r := public.start_session(c, 31.5204, 74.3587, 10);
   sess := (r->>'session_id')::uuid; tok := r->>'token';
   report := report || pg_temp.chk('0. teacher starts class', r->>'code' = 'STARTED', r->>'code');
 
   -- 1. student1 scans with phone X
   perform pg_temp.act_as(s1);
-  r := public.mark_attendance(tok, 'ZZ-X');
+  r := public.mark_attendance(tok, 'ZZ-X', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db();
   report := report || pg_temp.chk('1. student1 phone X -> MARKED', r->>'code' = 'MARKED',
     r->>'code' || ' | ' || pg_temp.row_of(s1, c));
 
   -- 2. While student1 is PRESENT, student3 on phone X is still blocked
   perform pg_temp.act_as(s3);
-  r := public.mark_attendance(tok, 'ZZ-X');
+  r := public.mark_attendance(tok, 'ZZ-X', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db();
   report := report || pg_temp.chk('2. student3 on X while student1 present -> blocked',
     r->>'code' in ('DEVICE_MULTI_STUDENT', 'DEVICE_ALREADY_BOUND') and pg_temp.row_of(s3, c) = 'no row',
@@ -101,7 +102,7 @@ begin
 
   -- 4. YOUR CASE: student3 scans with the same phone X -> now allowed
   perform pg_temp.act_as(s3);
-  r := public.mark_attendance(tok, 'ZZ-X');
+  r := public.mark_attendance(tok, 'ZZ-X', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db();
   report := report || pg_temp.chk('4. student3 on X after student1 absent -> MARKED (not blocked)',
     r->>'code' = 'MARKED' and pg_temp.row_of(s3, c) = 'present/ZZ-X'
@@ -110,7 +111,7 @@ begin
 
   -- 5. student2 on phone X while student3 is PRESENT on it -> blocked
   perform pg_temp.act_as(s2);
-  r := public.mark_attendance(tok, 'ZZ-X');
+  r := public.mark_attendance(tok, 'ZZ-X', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db();
   report := report || pg_temp.chk('5. student2 on X while student3 present -> DEVICE_MULTI_STUDENT',
     r->>'code' = 'DEVICE_MULTI_STUDENT' and pg_temp.row_of(s2, c) = 'no row',
