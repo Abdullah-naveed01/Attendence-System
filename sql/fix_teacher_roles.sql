@@ -1,3 +1,8 @@
+-- !!! OUTDATED - DO NOT RUN !!!
+-- This file refers to CS-302 / teacher@test.com, which no longer exist.
+-- It was already applied in the past and is kept only for history.
+-- Running it again could fail or overwrite the current timetable/courses.
+
 -- =====================================================================
 -- Fix: the 7 new accounts are TEACHERS, not students.
 --   1. role = 'teacher' + correct full_name

@@ -42,14 +42,24 @@ Tables:
 
 - timetable(id, course_id, day_of_week 1=Mon..7=Sun, start_time, end_time)
   UNIQUE(course_id, day_of_week, start_time). Times are Pakistan time.
-  Created/filled by sql/teachers_timetable_lock.sql (user runs it).
+  Created/filled by sql/teachers_timetable_lock.sql (already run; that file
+  is now outdated and must not be run again).
   Read: admin / course teacher / enrolled student. Write: admin.
   Each lab is its own course (own Start Class + own attendance):
   CS-301/CS-301L ashfaq@test.com, CS-303/CS-303L riaz@test.com,
   CS-304 shahid@test.com, CS-304L adil@test.com, CS-305 sarah@test.com,
   CS-306 maira@test.com, CS-307/CS-307L areeba@test.com (passwords Test@1234).
-  teacher@test.com keeps CS-302 (not on timetable).
+  There are exactly 10 courses, all on the timetable. CS-302 and
+  teacher@test.com no longer exist.
   Labs split by sql/split_labs.sql.
+
+- announcements(id, course_id, teacher_id, title 1-120 chars,
+  message 1-2000 chars, created_at, expires_at = created_at + 7 days)
+  (sql/announcements.sql). Teacher: post / edit / delete only for own
+  courses. Student: reads only enrolled courses and only before expires_at
+  (RPC get_my_announcements). Admin: reads all. Realtime enabled.
+  The optional daily cleanup job (PART 2 of that file) is NOT installed:
+  expired rows stay in the table but are hidden from students.
 
 Edge Function manage-teacher (supabase/functions/manage-teacher/index.ts):
 admin-only (uses service_role on the server only). Actions: create / remove
@@ -67,10 +77,10 @@ student (admin, delete_student) deletes that student's attendance,
 enrollments, profile and login account in one transaction. audit_logs rows
 are kept (account columns become NULL via ON DELETE SET NULL).
 
-Time lock: start_session is a wrapper that returns {ok:false, code:'NOT_SCHEDULED'}
+Time lock: start_session returns {ok:false, code:'NOT_SCHEDULED'}
 unless Asia/Karachi time is inside a timetable slot (start_time <= now < end_time);
-admin always allowed. The original function was renamed to start_session_core
-(unchanged, not callable by the app). App mirrors the rule with pakistanNow()
+admin always allowed. The check is inside start_session itself (there is no
+separate start_session_core function). App mirrors the rule with pakistanNow()
 (UTC+5) in lib/core/pakistan_time.dart.
 
 One session per course per day (Asia/Karachi date), never into another day
@@ -110,7 +120,7 @@ Geofencing (sql/geofencing.sql, test: sql/test_geofencing.sql):
 
 RLS: student sees own data; teacher sees own courses; admin sees all.
 Profiles: teacher/admin can read all profiles. Only admin can update profiles.
-Realtime is enabled on attendance and audit_logs.
+Realtime is enabled on attendance, audit_logs and announcements.
 
 Proxy alerts rule: an alert (audit_logs row) goes ONLY to the teacher of
 the course where the attempt happened. The admin and other teachers never
@@ -155,11 +165,16 @@ QR content = the qr_token string only.
 
 ## Test data
 Test users (password Test@1234):
-admin@test.com, teacher@test.com, student1@test.com,
-student2@test.com, student3@test.com
-Courses (teacher = teacher@test.com):
-CS-301 Mobile App Development, CS-302 Database Systems
-All 3 students are enrolled in both courses.
+admin@test.com, student1@test.com, student2@test.com, student3@test.com,
+teachers ashfaq, riaz, shahid, adil, sarah, maira, areeba (@test.com).
+Courses: the 10 timetable courses listed under "timetable" above.
+All 3 students are enrolled in all 10 courses.
+For tests use ashfaq@test.com as the course teacher and riaz@test.com as
+"another teacher". Tests run on temporary ZZ-TEST courses and roll back.
+
+Outdated SQL files (use CS-302 / teacher@test.com, must NOT be run):
+sql/timetable.sql, sql/timetable_test_slot.sql, sql/fix_teacher_roles.sql,
+sql/teachers_timetable_lock.sql.
 
 ## Packages already installed
 supabase_flutter, device_info_plus, mobile_scanner, qr_flutter, local_auth,
@@ -174,18 +189,24 @@ shared_preferences, geolocator
 main.dart, core/, models/, services/,
 screens/{auth,student,teacher,admin}/, widgets/
 
-## Screens to build
-- Common: Login, Profile
-- Student: Home (my courses), Scan QR (biometric first),
-  My Attendance (percentage per course, warning below 75%), History
-- Teacher: Home (my courses), Start Session (QR refreshing every 30s,
-  End button), Live Attendance List (Realtime), Manual Edit,
-  Alerts (audit_logs via Realtime, high severity in red, mark as read),
-  Reset Device
-- Admin: Dashboard, Courses, Users/Roles, Enrollments, Students
-  (no Alerts: proxy alerts are for the course's teacher only)
-  Built: Teachers, Students, Student Devices, Courses (geofence radius
-  only: lib/screens/admin/admin_courses_screen.dart).
+## Screens (built)
+- Common: splash_screen, auth/login_screen, auth/auth_gate (routes by role)
+- Student: student_home (Scan QR button, today's classes, courses),
+  scan_qr_screen (biometric first) + scan_result_screen,
+  my_attendance_screen (percentage per course, warning below 75%),
+  history_screen, course_days_screen, student_announcements_screen
+- Teacher: teacher_home (today's classes, Start Class, alerts banner),
+  session_screen (QR refreshing every 30s, location lock, End button),
+  live_attendance_list (Realtime), manual_attendance_screen,
+  alerts_screen + alert_detail_screen (high severity in red, mark as read),
+  attendance_records_screen + attendance_day_screen, students_screen,
+  teacher_announcements_screen
+- Admin: admin_home (dashboard), teachers_screen + add_teacher_screen,
+  admin_students_screen + add_student_screen (enroll, reset phone, delete),
+  student_devices_screen (Reset Device), admin_courses_screen (geofence
+  radius only). No Alerts for the admin: proxy alerts are for the
+  course's teacher only.
+- Not built: a Profile screen, admin Users/Roles and Enrollments screens.
 
 ## How to work with me
 - Work in small steps. One feature at a time, then stop and tell me how
