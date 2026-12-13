@@ -140,10 +140,12 @@ begin
   perform pg_temp.act_as(s1);
   select count(*) into n from public.get_my_course_days(c);
   report := report || pg_temp.chk('8. student1 history shows 2 separate days', n = 2, n::text);
-  select attended_sessions || '/' || total_sessions into v
+  -- (since not_marked_and_auto_sessions.sql: no row today = "Not marked",
+  --  not counted, shown separately -> 1/1 with 1 not marked)
+  select attended_sessions || '/' || total_sessions || ' nm=' || not_marked_count into v
     from public.get_my_attendance_summary() where course_id = c;
-  report := report || pg_temp.chk('8. student1 percentage: present yesterday, absent today = 1/2',
-    v = '1/2', v);
+  report := report || pg_temp.chk('8. student1: present yesterday, not marked today = 1/1 nm=1',
+    v = '1/1 nm=1', v);
 
   raise exception E'TEST REPORT (everything was rolled back)\nFAIL count: %\n%',
     (length(report) - length(replace(report, 'FAIL  ', ''))) / length('FAIL  '),
