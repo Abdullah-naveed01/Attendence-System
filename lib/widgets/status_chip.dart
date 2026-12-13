@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../core/theme.dart';
 
-// The 4 attendance statuses (+ "in_progress" while today's class runs).
+// The 4 attendance statuses the teacher can choose. The server can also
+// send "not_marked" (no row: nobody marked the student yet) and
+// "in_progress" (today's class is still running).
 const attendanceStatuses = ['present', 'late', 'absent', 'excused'];
 
 // Human label for a status code.
@@ -16,6 +18,8 @@ String statusLabel(String status) {
       return 'Excused';
     case 'in_progress':
       return 'In progress';
+    case 'not_marked':
+      return 'Not marked';
     default:
       return 'Absent';
   }
@@ -31,6 +35,7 @@ Color statusColor(String status) {
     case 'excused':
       return AppColors.info;
     case 'in_progress':
+    case 'not_marked':
       return Colors.grey;
     default:
       return AppColors.danger;
@@ -38,7 +43,7 @@ Color statusColor(String status) {
 }
 
 // A small colored pill: Present (green) / Late (orange) /
-// Absent (red) / Excused (blue) / In progress (grey).
+// Absent (red) / Excused (blue) / Not marked and In progress (grey).
 class StatusChip extends StatelessWidget {
   final String status;
   const StatusChip({super.key, required this.status});

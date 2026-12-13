@@ -6,8 +6,9 @@ import '../../services/attendance_service.dart';
 import 'course_days_screen.dart';
 
 // My Attendance: one card per course with
-// percentage = attended class days / counted class days x 100
-// (one entry per course per day; present and late count as attended).
+// percentage = (present + late + excused) / (present + late + absent + excused)
+// (one entry per course per day). "Not marked" days are not counted and
+// are shown separately.
 // A red warning appears when a course is below 75%.
 // Tap a course to see its date-wise list.
 class MyAttendanceScreen extends StatefulWidget {
@@ -168,11 +169,7 @@ class _MyAttendanceScreenState extends State<MyAttendanceScreen> {
                 borderRadius: BorderRadius.circular(4),
               ),
               const SizedBox(height: 8),
-              Text(
-                item.hasClasses
-                    ? 'Attended ${item.attendedSessions} of ${item.totalSessions} classes'
-                    : 'No classes held yet',
-              ),
+              Text(item.attendedText),
 
               // Warning below 75%
               if (low) ...[

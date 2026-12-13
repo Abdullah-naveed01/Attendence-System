@@ -53,6 +53,34 @@ Tables:
   teacher@test.com no longer exist.
   Labs split by sql/split_labs.sql.
 
+- Not marked + auto cards (sql/not_marked_and_auto_sessions.sql,
+  test: sql/test_not_marked_and_auto_sessions.sql, already run):
+  - No attendance row for a class day = status 'not_marked' (grey "Not
+    marked"), never 'absent' (view student_daily_attendance). Nothing
+    inserts absent rows automatically (end_session / end_old_sessions /
+    cron only update sessions).
+  - Percentage = (present + late + excused) / (present + late + absent +
+    excused). Not marked is not counted; shown separately
+    (not_marked_count in get_my_attendance_summary / get_course_class_days).
+  - edit_attendance: a not-marked student gets a NEW manual row with any
+    status (also 'absent'; the old NO_CHANGE is gone).
+  - mark_remaining_absent(p_session_id): all still-not-marked students of
+    that course-day -> absent rows (teacher/admin, only after the class
+    ended, else SESSION_IS_ACTIVE). A later scan still wins.
+  - sessions.auto_created / sessions.not_held (boolean, default false).
+    create_auto_sessions(p_now) (internal, like end_old_sessions): for
+    TODAY only, a course whose last slot has ended and has no session
+    today gets an ended session, no QR, auto_created = true. pg_cron job
+    "create-auto-sessions" every 15 min; the app calls
+    check_auto_sessions() when Attendance Records opens. Card label:
+    "Class not started – mark manually".
+  - start_session returns CLASS_CLOSED if today's session is an auto
+    card, so it never gets a QR (mark_attendance unchanged).
+  - set_class_not_held(p_session_id, p_not_held): only auto cards; hidden
+    from students, not counted, edits refused (CLASS_NOT_HELD). Undoable,
+    never deleted.
+  - get_my_course_history now also returns status.
+
 - announcements(id, course_id, teacher_id, title 1-120 chars,
   message 1-2000 chars, created_at, expires_at = created_at + 7 days)
   (sql/announcements.sql). Teacher: post / edit / delete only for own
@@ -155,6 +183,12 @@ RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
   present (MARKED); no row -> inserted (MARKED). DEVICE_MULTI_STUDENT only
   counts another student's present/late row with the same phone.
 - end_session(p_session_id uuid) -> {ok}
+- edit_attendance(p_session_id, p_student_id, p_status, p_reason)
+  -> UPDATED / CREATED / CLASS_NOT_HELD / NOT_ALLOWED / NOT_ENROLLED
+- mark_remaining_absent(p_session_id uuid) -> {ok, code 'MARKED_ABSENT', count}
+- check_auto_sessions() -> {ok, code 'CHECKED', created} (teacher/admin)
+- set_class_not_held(p_session_id uuid, p_not_held boolean) -> UPDATED /
+  NOT_AUTO_CREATED
 - reset_device(p_student_id uuid) -> {ok}
 
 Device id = Android ID (Settings.Secure.ANDROID_ID), not MAC address.
@@ -198,6 +232,8 @@ screens/{auth,student,teacher,admin}/, widgets/
 - Teacher: teacher_home (today's classes, Start Class, alerts banner),
   session_screen (QR refreshing every 30s, location lock, End button),
   live_attendance_list (Realtime), manual_attendance_screen,
+  (attendance records cards: "Mark all remaining as Absent",
+  "Class not held" / "Undo not held" on auto cards),
   alerts_screen + alert_detail_screen (high severity in red, mark as read),
   attendance_records_screen + attendance_day_screen, students_screen,
   teacher_announcements_screen

@@ -10,7 +10,7 @@ import '../../widgets/state_views.dart';
 import '../../widgets/status_chip.dart';
 
 // Student: ONE course, one line per class day (newest first) with
-// Present / Late / Absent / Excused, and "Marked by teacher" when the
+// Present / Late / Absent / Excused / Not marked, and "Marked by teacher" when the
 // teacher marked or edited it. Same day-based numbers as My Attendance.
 class CourseDaysScreen extends StatefulWidget {
   final CourseAttendance course;
@@ -82,9 +82,7 @@ class _CourseDaysScreenState extends State<CourseDaysScreen> {
             child: ListTile(
               title: Text(c.courseName,
                   style: Theme.of(context).textTheme.titleMedium),
-              subtitle: Text(c.hasClasses
-                  ? 'Attended ${c.attendedSessions} of ${c.totalSessions} classes'
-                  : 'No classes held yet'),
+              subtitle: Text(c.attendedText),
               trailing: Text(
                 c.hasClasses ? '${c.percentage.toStringAsFixed(0)}%' : '--',
                 style: TextStyle(
@@ -121,6 +119,7 @@ class _CourseDaysScreenState extends State<CourseDaysScreen> {
             '${d.method == 'qr' ? ' (QR)' : ''}',
       if (d.markedByTeacher) 'Marked by teacher',
       if (d.status == 'in_progress') 'Class is running - scan the QR',
+      if (d.status == 'not_marked') 'Your teacher has not marked this class yet',
     ];
 
     return Card(

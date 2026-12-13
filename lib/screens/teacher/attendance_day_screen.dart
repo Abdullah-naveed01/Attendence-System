@@ -15,8 +15,9 @@ import '../../widgets/status_chip.dart';
 
 // Teacher: every enrolled student's status on ONE class day.
 // Tap a student to change their status (Present / Late / Absent /
-// Excused). The server never deletes attendance: it updates the row or
-// adds a manual one, and saves who edited it and when.
+// Excused), also a "Not marked" one on any later day. The server never
+// deletes attendance: it updates the row or adds a manual one, and saves
+// who edited it and when.
 class AttendanceDayScreen extends StatefulWidget {
   final Course course;
   final ClassDay day;
@@ -172,6 +173,7 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
     final attended = _records
         .where((r) => r.status == 'present' || r.status == 'late')
         .length;
+    final notMarked = _records.where((r) => r.status == 'not_marked').length;
 
     return Scaffold(
       appBar: AppBar(
@@ -185,11 +187,11 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
             ),
         ],
       ),
-      body: _buildBody(attended),
+      body: _buildBody(attended, notMarked),
     );
   }
 
-  Widget _buildBody(int attended) {
+  Widget _buildBody(int attended, int notMarked) {
     if (_loading) return const LoadingView(message: 'Loading students...');
     if (_error != null) {
       return ErrorState(
@@ -216,7 +218,21 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Present $attended / ${_records.length}',
+              if (widget.day.notHeld || widget.day.autoCreated)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  child: Text(
+                    widget.day.notHeld
+                        ? 'Class not held: hidden from students and not '
+                            'counted. Undo it in Attendance Records to edit.'
+                        : 'Class not started – mark manually.',
+                    style: const TextStyle(
+                        color: Colors.grey, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              Text(
+                  'Present $attended / ${_records.length}'
+                  '${notMarked > 0 ? '  •  Not marked $notMarked' : ''}',
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: AppSpacing.sm),
               TextField(
@@ -277,7 +293,8 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
               height: 24,
               child: CircularProgressIndicator(strokeWidth: 2))
           : StatusChip(status: r.status),
-      onTap: _savingId == null ? () => _edit(r) : null,
+      // A class marked "not held" cannot be edited
+      onTap: _savingId == null && !widget.day.notHeld ? () => _edit(r) : null,
     );
   }
 }

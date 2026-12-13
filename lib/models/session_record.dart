@@ -1,12 +1,14 @@
-// One row of get_my_course_history(): one class and whether the student attended.
+// One row of get_my_course_history(): one class day and the student's status.
 class SessionRecord {
   final String sessionId;
   final DateTime startedAt;
   final DateTime? endedAt;
   final bool isActive; // the class is still running
-  final bool present;
-  final String? method; // 'qr' or 'manual' (only when present)
+  final bool present; // present or late
+  final String? method; // 'qr' or 'manual' (only when there is a row)
   final DateTime? markedAt;
+  // present | late | absent | excused | not_marked | in_progress
+  final String status;
 
   SessionRecord({
     required this.sessionId,
@@ -16,6 +18,7 @@ class SessionRecord {
     required this.present,
     this.method,
     this.markedAt,
+    required this.status,
   });
 
   factory SessionRecord.fromMap(Map<String, dynamic> map) {
@@ -30,6 +33,7 @@ class SessionRecord {
       present: map['present'] == true,
       method: map['method'] as String?,
       markedAt: parse(map['marked_at']),
+      status: (map['status'] ?? 'not_marked').toString(),
     );
   }
 }

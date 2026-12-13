@@ -52,6 +52,15 @@ String rpcMessage(String code) {
       return 'Turn on location and allow permission.';
     case 'LOCATION_INACCURATE':
       return 'Location not accurate. Turn on high accuracy and try again.';
+    case 'CLASS_CLOSED':
+      return 'Today\'s class was not started in its time slot. '
+          'Mark attendance manually in Attendance Records.';
+    case 'CLASS_NOT_HELD':
+      return 'This class is marked "Class not held". Undo that first.';
+    case 'SESSION_IS_ACTIVE':
+      return 'The class is still running. End it first.';
+    case 'NOT_AUTO_CREATED':
+      return 'Only a class that was never started can be marked "not held".';
     default:
       return 'Server error: $code';
   }

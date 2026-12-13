@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../core/rpc_error.dart';
 import '../core/supabase_client.dart';
 import '../models/attendance_record_models.dart';
@@ -7,7 +9,15 @@ import '../models/attendance_record_models.dart';
 // teacher or an admin (sql/attendance_records.sql).
 class AttendanceRecordsService {
   // All class dates of a course, newest first, with "Present X / Y".
+  // First asks the server to create the cards for today's classes that
+  // ended without being started (the cron job also does this every
+  // 15 minutes, so a failure here is not fatal).
   Future<List<ClassDay>> getClassDays(String courseId) async {
+    try {
+      await supabase.rpc('check_auto_sessions');
+    } catch (e) {
+      debugPrint('check_auto_sessions failed: $e');
+    }
     final rows = await supabase.rpc('get_course_class_days',
         params: {'p_course_id': courseId}) as List;
     return rows
@@ -41,6 +51,30 @@ class AttendanceRecordsService {
       'p_status': status,
       'p_reason': reason,
     });
+    _check(data);
+  }
+
+  // Every student still "Not marked" on that class day becomes Absent.
+  // Returns how many students were marked absent.
+  Future<int> markRemainingAbsent(String sessionId) async {
+    final data = await supabase
+        .rpc('mark_remaining_absent', params: {'p_session_id': sessionId});
+    _check(data);
+    return ((data as Map)['count'] as num? ?? 0).toInt();
+  }
+
+  // "Class not held" on an auto card (or undo it). The class is then
+  // hidden from students and not counted. Nothing is deleted.
+  Future<void> setNotHeld(String sessionId, bool notHeld) async {
+    final data = await supabase.rpc('set_class_not_held', params: {
+      'p_session_id': sessionId,
+      'p_not_held': notHeld,
+    });
+    _check(data);
+  }
+
+  // The server answers {ok, code}; throw its code when ok is not true.
+  static void _check(Object? data) {
     if (data is Map && data['ok'] == true) return;
     throw RpcException(
         (data is Map ? data['code'] : null)?.toString() ?? 'SERVER_ERROR');
