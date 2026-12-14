@@ -15,7 +15,7 @@ import 'manual_attendance_screen.dart';
 // - phone: first reads the teacher's location (geofencing); without it
 //   the class does not start (clear message + "Try again")
 // - web (laptop): no location is read or sent; the server starts the
-//   class without a geofence ("Started from web – location check off")
+//   class without a geofence
 // - calls start_session (with the location on the phone)
 // - shows "Location locked (±X m)" on the phone
 // - shows a large QR code (containing only the qr_token)
@@ -310,14 +310,6 @@ class _SessionScreenState extends State<SessionScreen> {
               Icons.location_on,
               Colors.green,
               'Location locked (±${_location!.accuracy.round()} m)',
-            ),
-          ],
-          if (kIsWeb) ...[
-            const SizedBox(height: 8),
-            _badge(
-              Icons.location_off,
-              Colors.orange,
-              'Started from web – location check off',
             ),
           ],
           // Shown when today's earlier class was reopened

@@ -136,8 +136,8 @@ Geofencing (sql/geofencing.sql, test: sql/test_geofencing.sql):
   all (p_lat, p_lng, p_accuracy all null) may start the class; the session
   has no teacher location, so the geofence (and the fake GPS check, which
   is part of it) is skipped, like an admin session. The web app
-  (kIsWeb in session_screen) sends none and shows "Started from web –
-  location check off". A partial / bad location is still refused. The
+  (kIsWeb in session_screen) sends none (no badge is shown on web).
+  A partial / bad location is still refused. The
   server cannot tell web from phone: "phone = location required" is
   enforced by the phone app. Such sessions have teacher_lat = null.
 - mark_attendance: all old checks first (QR/today, enrolled, already
