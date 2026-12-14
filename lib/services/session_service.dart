@@ -15,8 +15,9 @@ class StartedSession {
 // The server does all the checking; the app only calls and shows the result.
 class SessionService {
   // Start a class. The server creates a session and the first QR token.
-  // [location] = the teacher's position (geofencing). The server requires
-  // it from teachers (LOCATION_REQUIRED / LOCATION_INACCURATE otherwise).
+  // [location] = the teacher's position (geofencing). The phone app always
+  // sends it and the server checks it (LOCATION_REQUIRED /
+  // LOCATION_INACCURATE). null (web app) = no geofence for this class.
   Future<StartedSession> startSession(String courseId,
       {LocationFix? location}) async {
     final data = await _callRpc('start_session', {

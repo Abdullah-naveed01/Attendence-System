@@ -9,6 +9,7 @@
 -- now) and ZZ-GEO2 (no slot, started by the admin). Users: ashfaq, riaz,
 -- admin, student1/2/3. Run before 23:30 Pakistan time.
 -- =====================================================================
+begin;
 
 create function pg_temp.act_as(p_user uuid) returns void
 language plpgsql as $$
@@ -88,8 +89,10 @@ begin
 
   -- ===== Teacher start =====
   perform pg_temp.act_as(t_a);
-  r := public.start_session(c);
-  report := report || pg_temp.chk('T1. teacher start WITHOUT location -> LOCATION_REQUIRED',
+  -- (since web_start_no_geofence.sql NO location at all is allowed for the
+  --  web app; a partial / broken location is still refused)
+  r := public.start_session(c, t_lat, null, 10);
+  report := report || pg_temp.chk('T1. teacher start with a PARTIAL location -> LOCATION_REQUIRED',
     r->>'code' = 'LOCATION_REQUIRED', r->>'code');
   r := public.start_session(c, t_lat, t_lng, 150);
   report := report || pg_temp.chk('T2. teacher accuracy 150 m -> LOCATION_INACCURATE',
@@ -222,3 +225,5 @@ begin
     (length(report) - length(replace(report, 'FAIL  ', ''))) / length('FAIL  '),
     report;
 end $$;
+
+rollback;

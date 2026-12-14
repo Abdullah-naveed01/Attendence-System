@@ -130,7 +130,16 @@ Geofencing (sql/geofencing.sql, test: sql/test_geofencing.sql):
   courses.geofence_radius_m (default 100, CHECK 50-300),
   attendance.distance_m (student's distance; null = no geofence).
 - start_session saves the teacher's location (new, running or resumed
-  session); without a location (admin) the saved one is kept.
+  session); without a location (admin / web) the saved one is kept.
+- Web start (sql/web_start_no_geofence.sql, test
+  sql/test_web_start_no_geofence.sql): a teacher who sends NO location at
+  all (p_lat, p_lng, p_accuracy all null) may start the class; the session
+  has no teacher location, so the geofence (and the fake GPS check, which
+  is part of it) is skipped, like an admin session. The web app
+  (kIsWeb in session_screen) sends none and shows "Started from web –
+  location check off". A partial / bad location is still refused. The
+  server cannot tell web from phone: "phone = location required" is
+  enforced by the phone app. Such sessions have teacher_lat = null.
 - mark_attendance: all old checks first (QR/today, enrolled, already
   marked, proxy checks), then - only if the session has a teacher
   location - MOCK_LOCATION (HIGH alert), LOCATION_REQUIRED,
@@ -169,8 +178,9 @@ RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
 - start_session(p_course_id uuid, p_lat, p_lng, p_accuracy double precision
   default null) -> {ok, code 'STARTED', session_id, token, expires_at, resumed}
   (the QR value is under the key "token", not "qr_token")
-  Teachers must send a location: LOCATION_REQUIRED / LOCATION_INACCURATE
-  (accuracy > 100 m). The admin may start without one.
+  A teacher who sends a location must send a usable one: LOCATION_REQUIRED /
+  LOCATION_INACCURATE (accuracy > 100 m). The admin and the web app start
+  without one (no geofence for that class).
 - refresh_qr_token(p_session_id uuid) -> {ok, token, ...}   (teacher app calls every 30s)
 - mark_attendance(p_token text, p_device_id text, p_lat, p_lng, p_accuracy
   double precision default null, p_is_mock boolean default false) -> codes:

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -11,10 +12,12 @@ import 'live_attendance_list.dart';
 import 'manual_attendance_screen.dart';
 
 // The live class screen:
-// - first reads the teacher's location (geofencing); without it the class
-//   does not start (clear message + "Try again")
-// - calls start_session with that location
-// - shows "Location locked (±X m)"
+// - phone: first reads the teacher's location (geofencing); without it
+//   the class does not start (clear message + "Try again")
+// - web (laptop): no location is read or sent; the server starts the
+//   class without a geofence ("Started from web – location check off")
+// - calls start_session (with the location on the phone)
+// - shows "Location locked (±X m)" on the phone
 // - shows a large QR code (containing only the qr_token)
 // - gets a new QR from refresh_qr_token every 30 seconds
 // - "End Class" calls end_session and returns to Home
@@ -69,17 +72,22 @@ class _SessionScreenState extends State<SessionScreen> {
       _gettingLocation = true;
     });
 
-    // 1) The teacher's location (the classroom position). Required.
-    final LocationFix location;
-    try {
-      location = await _locationService.getCurrentLocation();
-    } on LocationProblem catch (problem) {
-      if (!mounted) return;
-      setState(() {
-        _locationProblem = problem;
-        _gettingLocation = false;
-      });
-      return;
+    // 1) The teacher's location (the classroom position). Required on
+    //    the phone. On the web (laptop) the location is not accurate
+    //    enough, so none is sent: the server then starts the class
+    //    without a geofence, like an admin session.
+    LocationFix? location;
+    if (!kIsWeb) {
+      try {
+        location = await _locationService.getCurrentLocation();
+      } on LocationProblem catch (problem) {
+        if (!mounted) return;
+        setState(() {
+          _locationProblem = problem;
+          _gettingLocation = false;
+        });
+        return;
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -302,6 +310,14 @@ class _SessionScreenState extends State<SessionScreen> {
               Icons.location_on,
               Colors.green,
               'Location locked (±${_location!.accuracy.round()} m)',
+            ),
+          ],
+          if (kIsWeb) ...[
+            const SizedBox(height: 8),
+            _badge(
+              Icons.location_off,
+              Colors.orange,
+              'Started from web – location check off',
             ),
           ],
           // Shown when today's earlier class was reopened
