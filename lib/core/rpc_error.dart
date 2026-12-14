@@ -61,6 +61,13 @@ String rpcMessage(String code) {
       return 'The class is still running. End it first.';
     case 'NOT_AUTO_CREATED':
       return 'Only a class that was never started can be marked "not held".';
+    case 'LOCATION_PENDING':
+      return 'The teacher has not locked the class location yet. '
+          'Please wait a minute and scan again (at most 3 minutes).';
+    case 'NOT_PENDING':
+      return 'The class location is already locked.';
+    case 'MOCK_LOCATION':
+      return 'Fake GPS detected. Turn off any fake location app and try again.';
     case 'NO_STUDENTS':
       return 'No students selected.';
     default:

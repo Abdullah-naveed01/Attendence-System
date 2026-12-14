@@ -1,13 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/rpc_error.dart';
+import '../../widgets/message_view.dart';
 import '../../models/marked_class.dart';
 import '../../services/attendance_service.dart';
 import '../../services/biometric_service.dart';
 import '../../services/device_service.dart';
 import '../../services/location_service.dart';
 import 'scan_result_screen.dart';
+
+// Shown on the web (here and on Student Home).
+const scanOnlyOnPhoneMessage = 'Scanning works only in the phone app. '
+    'Open Smart Attendance on your phone to mark attendance.';
 
 // The steps this screen goes through, in order.
 enum _Step {
@@ -51,7 +57,7 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   @override
   void initState() {
     super.initState();
-    _verify();
+    if (!kIsWeb) _verify(); // the web shows a message instead (see build)
   }
 
   @override
@@ -158,6 +164,18 @@ class _ScanQrScreenState extends State<ScanQrScreen> {
   // ---------- UI ----------
   @override
   Widget build(BuildContext context) {
+    // Web: no fingerprint check, no Android ID, no trusted GPS -> the scan
+    // cannot be done safely in a browser.
+    if (kIsWeb) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Scan QR')),
+        body: const MessageView(
+          icon: Icons.phone_android,
+          message: scanOnlyOnPhoneMessage,
+        ),
+      );
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('Scan QR')),
       body: switch (_step) {

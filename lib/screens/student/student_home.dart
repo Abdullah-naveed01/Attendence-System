@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -162,7 +163,11 @@ class _StudentHomeState extends State<StudentHome> {
                 ),
                 icon: const Icon(Icons.qr_code_scanner, size: 32),
                 label: const Text('Scan QR'),
-                onPressed: () => _open(const ScanQrScreen()),
+                // Web: scanning needs the phone app (fingerprint, phone ID)
+                onPressed: kIsWeb
+                    ? () => ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text(scanOnlyOnPhoneMessage)))
+                    : () => _open(const ScanQrScreen()),
               ),
             ),
             const SizedBox(height: 12),

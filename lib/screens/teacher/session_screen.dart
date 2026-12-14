@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/rpc_error.dart';
 import '../../models/course.dart';
@@ -14,10 +15,16 @@ import 'manual_attendance_screen.dart';
 // The live class screen:
 // - phone: first reads the teacher's location (geofencing); without it
 //   the class does not start (clear message + "Try again")
-// - web (laptop): no location is read or sent; the server starts the
-//   class without a geofence
+// - web (laptop): no location is sent with start_session; the class starts
+//   "location pending" until the teacher's phone locks it (the phone app
+//   does it by itself while open, or with "Lock location"). The laptop's
+//   browser location is saved as a BACKUP. After 3 minutes without the
+//   phone the server uses the laptop location (500 m or better) or lets
+//   students mark without a distance check ("Location not verified").
+//   This screen shows which one is used and updates by itself (Realtime
+//   + a re-check with every new QR and when the 3 minutes are over)
 // - calls start_session (with the location on the phone)
-// - shows "Location locked (±X m)" on the phone
+// - shows "Locked from phone (±X m)"
 // - shows a large QR code (containing only the qr_token)
 // - gets a new QR from refresh_qr_token every 30 seconds
 // - "End Class" calls end_session and returns to Home
@@ -51,6 +58,16 @@ class _SessionScreenState extends State<SessionScreen> {
   bool _refreshing = false;
   bool _ending = false;
 
+  // Web only: how students are checked, read from the server
+  // (null = not read yet), and when the 3-minute fallback starts.
+  SessionLocation? _serverLocation;
+  DateTime? _fallbackAt;
+  bool _checkingLocation = false;
+  RealtimeChannel? _lockChannel;
+  // Web only: the laptop backup location
+  bool _laptopSaving = false;
+  String? _laptopProblem; // shown in small text if it could not be saved
+
   @override
   void initState() {
     super.initState();
@@ -61,7 +78,70 @@ class _SessionScreenState extends State<SessionScreen> {
   void dispose() {
     // Always stop the timer when the screen closes, or it keeps running.
     _timer?.cancel();
+    if (_lockChannel != null) _sessionService.stopListening(_lockChannel!);
     super.dispose();
+  }
+
+  // Web: read from the server how students are checked right now.
+  Future<void> _checkServerLocation() async {
+    final id = _sessionId;
+    if (!kIsWeb || id == null || _checkingLocation) return;
+    _checkingLocation = true;
+    try {
+      final location = await _sessionService.getLocation(id);
+      if (!mounted) return;
+      setState(() {
+        _serverLocation = location;
+        final seconds = location.fallbackInSeconds;
+        _fallbackAt = seconds == null
+            ? null
+            : DateTime.now().add(Duration(seconds: seconds));
+      });
+    } catch (_) {
+      // Keep the last known state; the next QR refresh checks again.
+    } finally {
+      _checkingLocation = false;
+    }
+  }
+
+  // Web: right after the start. If the class waits for the phone, the
+  // laptop's browser location is saved as a backup (used by the server
+  // only after 3 minutes, and only if it is 500 m or better).
+  Future<void> _afterWebStart() async {
+    await _checkServerLocation();
+    if (!mounted || _serverLocation?.mode != 'pending') return;
+
+    setState(() {
+      _laptopSaving = true;
+      _laptopProblem = null;
+    });
+    try {
+      // Browsers can be slow (Wi-Fi based), so allow 20 seconds.
+      final location = await _locationService.getCurrentLocation(
+          timeLimit: const Duration(seconds: 20));
+      await _sessionService.saveLaptopLocation(_sessionId!, location);
+    } on RpcException catch (e) {
+      // NOT_PENDING = the phone locked it meanwhile: no backup needed.
+      if (e.code != 'NOT_PENDING') _laptopProblem = e.message;
+    } on LocationProblem {
+      _laptopProblem = 'Laptop location not available';
+    } catch (e) {
+      _laptopProblem = friendlyError(e);
+    }
+    if (!mounted) return;
+    setState(() => _laptopSaving = false);
+    _checkServerLocation();
+  }
+
+  // "2:35" for the fallback countdown.
+  String _mmss(int seconds) =>
+      '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+
+  int get _fallbackSecondsLeft {
+    final at = _fallbackAt;
+    if (at == null) return 0;
+    final left = at.difference(DateTime.now()).inSeconds;
+    return left < 0 ? 0 : left;
   }
 
   // ---------- Start ----------
@@ -114,6 +194,14 @@ class _SessionScreenState extends State<SessionScreen> {
         _secondsLeft = refreshSeconds;
       });
       _startTimer();
+
+      // Web: show how students are checked, save the laptop backup, and
+      // update when the phone locks the location
+      if (kIsWeb) {
+        _afterWebStart();
+        _lockChannel = _sessionService.listenForLock(
+            started.sessionId, _checkServerLocation);
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _startError = friendlyError(e));
@@ -125,6 +213,14 @@ class _SessionScreenState extends State<SessionScreen> {
     _timer?.cancel();
     // Runs every second: counts down, and at zero requests a new QR.
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      // Web: the 3 minutes are over -> read the new state at once
+      if (_serverLocation?.mode == 'pending' &&
+          _fallbackAt != null &&
+          _fallbackSecondsLeft == 0) {
+        _fallbackAt = null;
+        _checkServerLocation();
+      }
+
       if (_refreshing) return;
 
       if (_secondsLeft > 1) {
@@ -147,6 +243,11 @@ class _SessionScreenState extends State<SessionScreen> {
         _refreshError = null;
         _secondsLeft = refreshSeconds;
       });
+      // Web: also re-check the location (in case Realtime missed the
+      // phone lock). Not needed once the phone locked it, or with no
+      // geofence (admin class).
+      final mode = _serverLocation?.mode;
+      if (mode != 'phone' && mode != 'none') _checkServerLocation();
     } on RpcException catch (e) {
       if (!mounted) return;
       if (e.code == 'SESSION_NOT_ACTIVE') {
@@ -309,9 +410,11 @@ class _SessionScreenState extends State<SessionScreen> {
             _badge(
               Icons.location_on,
               Colors.green,
-              'Location locked (±${_location!.accuracy.round()} m)',
+              'Locked from phone (±${_location!.accuracy.round()} m)',
             ),
           ],
+          // Web: which location students are checked against
+          if (kIsWeb && _serverLocation != null) ..._webLocationStatus(),
           // Shown when today's earlier class was reopened
           if (_resumed) ...[
             const SizedBox(height: 8),
@@ -424,7 +527,66 @@ class _SessionScreenState extends State<SessionScreen> {
     );
   }
 
-  // Small rounded label, e.g. "Location locked (±8 m)".
+  // Web: the location status line(s) under the title.
+  List<Widget> _webLocationStatus() {
+    final loc = _serverLocation!;
+    const phoneHint = 'Open the app on your phone: it locks the class '
+        'location by itself (or tap Lock location).';
+
+    Widget small(String text, {Color? color}) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(text,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: color ?? Colors.grey)),
+        );
+
+    switch (loc.mode) {
+      case 'phone':
+        return [
+          const SizedBox(height: 8),
+          _badge(Icons.location_on, Colors.green,
+              'Locked from phone (±${loc.accuracy?.round() ?? '?'} m)'),
+        ];
+      case 'pending':
+        final laptop = _laptopSaving
+            ? 'Reading the laptop location as a backup...'
+            : _laptopProblem != null
+                ? '$_laptopProblem. Without the phone, attendance will be '
+                    'saved as "location not verified".'
+                : loc.laptopAccuracy != null
+                    ? 'Laptop backup saved (±${loc.laptopAccuracy!.round()} m)'
+                    : null;
+        return [
+          const SizedBox(height: 8),
+          _badge(Icons.phone_android, Colors.orange,
+              'Waiting for your phone - backup in ${_mmss(_fallbackSecondsLeft)}'),
+          small(phoneHint),
+          if (laptop != null)
+            small(laptop, color: _laptopProblem != null ? Colors.orange : null),
+        ];
+      case 'laptop':
+        return [
+          const SizedBox(height: 8),
+          _badge(
+              Icons.laptop,
+              Colors.blue,
+              'Using laptop location (±${loc.accuracy?.round() ?? '?'} m, '
+              'radius ${loc.radius ?? '?'} m)'),
+          small(phoneHint),
+        ];
+      case 'unverified':
+        return [
+          const SizedBox(height: 8),
+          _badge(Icons.location_off, Colors.red, 'Location not verified'),
+          small('Students can mark without a distance check; their records '
+              'are tagged "unverified". $phoneHint'),
+        ];
+      default: // 'none': no geofence (admin class)
+        return [];
+    }
+  }
+
+  // Small rounded label, e.g. "Locked from phone (±8 m)".
   Widget _badge(IconData icon, Color color, String text) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

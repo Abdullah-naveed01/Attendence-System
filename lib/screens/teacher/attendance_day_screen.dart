@@ -236,18 +236,29 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
               r.email,
               statusLabel(r.status),
               r.method == null ? '' : (r.method == 'qr' ? 'QR' : 'Manual'),
+              r.locationUnverified ? 'Unverified' : '',
               r.editedByName ?? '',
               r.editReason ?? '',
             ])
         .toList();
-    final csv = toCsv(
-        ['Date', 'Student', 'Email', 'Status', 'Method', 'Edited by', 'Reason'],
-        rows);
-    await Clipboard.setData(ClipboardData(text: csv));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Copied as CSV. Paste into Excel or Google Sheets.'),
-    ));
+    final csv = toCsv([
+      'Date', 'Student', 'Email', 'Status', 'Method', 'Location',
+      'Edited by', 'Reason'
+    ], rows);
+    // The browser may refuse clipboard access (web): show a message
+    // instead of an error.
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await Clipboard.setData(ClipboardData(text: csv));
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Copied as CSV. Paste into Excel or Google Sheets.'),
+      ));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(
+        backgroundColor: AppColors.danger,
+        content: Text('Could not copy: ${friendlyError(e)}'),
+      ));
+    }
   }
 
   @override
@@ -469,7 +480,16 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
           leading: _selecting
               ? Checkbox(value: selected, onChanged: (_) => _toggle(r))
               : null,
-          title: Text(r.displayName),
+          // "unverified" = scanned without a location check
+          title: Row(
+            children: [
+              Flexible(child: Text(r.displayName)),
+              if (r.locationUnverified) ...[
+                const SizedBox(width: 6),
+                const _UnverifiedTag(),
+              ],
+            ],
+          ),
           subtitle: Text(details.join('\n'),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
@@ -509,6 +529,30 @@ class _AttendanceDayScreenState extends State<AttendanceDayScreen> {
             ),
           ),
       ],
+    );
+  }
+}
+
+// Small orange "unverified" tag: the student's scan was saved without a
+// location check (web class without the phone lock, after 3 minutes).
+class _UnverifiedTag extends StatelessWidget {
+  const _UnverifiedTag();
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Marked without a location check',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(
+          color: Colors.orange.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Text(
+          'unverified',
+          style: TextStyle(fontSize: 11, color: Colors.orange),
+        ),
+      ),
     );
   }
 }

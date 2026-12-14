@@ -6,6 +6,8 @@
 -- ZZ-TEST3 (no slot now). Teacher ashfaq, other teacher riaz,
 -- student1 / student2.
 -- Run between 00:05 and 23:25 Pakistan time.
+-- Updated for web_location_lock.sql: a web class is now "location
+-- pending" (LOCATION_PENDING) until the teacher's phone locks it.
 -- =====================================================================
 begin;
 
@@ -97,18 +99,29 @@ begin
   perform pg_temp.act_as_db();
   report := report || pg_temp.chk('2. teacher, no location -> STARTED',
     r->>'code' = 'STARTED' and tok is not null, r->>'code');
-  report := report || pg_temp.chk('2. session has no teacher location (geofence off)',
+  report := report || pg_temp.chk('2. session has no teacher location yet (location pending)',
     (select teacher_lat is null and teacher_lng is null and teacher_accuracy is null
+            and location_pending
        from sessions where id = sess), null);
 
-  -- 3. Student 9 km away can scan (geofence skipped, like an admin session)
+  -- 3. Before the lock: LOCATION_PENDING. After the phone locks the
+  --    location: the geofence works (far -> OUT_OF_RANGE, in room -> MARKED)
   perform pg_temp.act_as(s1);
   r := public.mark_attendance(tok, 'ZZ-W1', far_lat, far_lng, 10, false);
-  report := report || pg_temp.chk('3. student far away -> MARKED (no geofence)',
+  report := report || pg_temp.chk('3. scan before the lock -> LOCATION_PENDING',
+    r->>'code' = 'LOCATION_PENDING', r->>'code');
+  perform pg_temp.act_as(t_a);
+  r := public.lock_session_location(sess, t_lat, t_lng, 10, false);
+  perform pg_temp.act_as(s1);
+  r := public.mark_attendance(tok, 'ZZ-W1', far_lat, far_lng, 10, false);
+  report := report || pg_temp.chk('3. after the lock, far away -> OUT_OF_RANGE',
+    r->>'code' = 'OUT_OF_RANGE', r->>'code');
+  r := public.mark_attendance(tok, 'ZZ-W1', t_lat, t_lng, 10, false);
+  report := report || pg_temp.chk('3. after the lock, in the room -> MARKED',
     r->>'code' = 'MARKED', r->>'code');
   perform pg_temp.act_as_db();
-  report := report || pg_temp.chk('3. distance_m is null (no geofence)',
-    (select distance_m is null from attendance where session_id = sess and student_id = s1), null);
+  report := report || pg_temp.chk('3. distance_m saved (geofence on)',
+    (select distance_m is not null from attendance where session_id = sess and student_id = s1), null);
 
   -- 4. Device binding still works: another student with the same phone
   perform pg_temp.act_as(s2);

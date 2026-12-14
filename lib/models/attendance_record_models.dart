@@ -60,6 +60,9 @@ class DayRecord {
   final DateTime? editedAt;
   final String? editReason;
   final String sessionId; // the day's (first) session
+  // The present / late scan was saved without a location check (web class,
+  // no phone lock and no usable laptop location after 3 minutes).
+  final bool locationUnverified;
 
   DayRecord({
     required this.studentId,
@@ -72,6 +75,7 @@ class DayRecord {
     this.editedAt,
     this.editReason,
     required this.sessionId,
+    this.locationUnverified = false,
   });
 
   String get displayName => fullName.isEmpty ? email : fullName;
@@ -89,6 +93,7 @@ class DayRecord {
       editedAt: parse(map['edited_at']),
       editReason: map['edit_reason']?.toString(),
       sessionId: map['session_id'].toString(),
+      locationUnverified: map['location_unverified'] == true,
     );
   }
 }

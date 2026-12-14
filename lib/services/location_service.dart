@@ -24,20 +24,27 @@ class LocationProblem implements Exception {
   String toString() => message;
 }
 
-// Reads the phone's current location (geofencing).
+// Reads the device's current location (geofencing).
 // The app only READS the location; the server decides whether the student
 // is close enough (distance is calculated in mark_attendance).
+// On the web (laptop) the browser gives the location; it is used only as
+// a backup for a class started from the web (save_laptop_location).
 class LocationService {
-  // High accuracy, at most 10 seconds. Asks for permission if needed.
+  // High accuracy, at most [timeLimit] (10 seconds by default).
+  // [askPermission] = false: never shows the permission dialog; used by
+  // the automatic "Lock location" so the phone does not pop up on its own.
   // Throws LocationProblem with a clear message if it is not possible.
-  Future<LocationFix> getCurrentLocation() async {
+  Future<LocationFix> getCurrentLocation({
+    bool askPermission = true,
+    Duration timeLimit = const Duration(seconds: 10),
+  }) async {
     if (!await Geolocator.isLocationServiceEnabled()) {
       throw LocationProblem(LocationProblemKind.serviceOff,
           'Location (GPS) is turned off. Turn it on and try again.');
     }
 
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (permission == LocationPermission.denied && askPermission) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.deniedForever) {
@@ -53,9 +60,9 @@ class LocationService {
 
     try {
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
+        locationSettings: LocationSettings(
           accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 10),
+          timeLimit: timeLimit,
         ),
       );
       // isMocked: Android reports a fake GPS app for this exact reading

@@ -7,7 +7,13 @@ Explain things simply, in professional English only (no Roman Urdu) —
 in replies, app UI text, and code comments.
 
 ## Fixed decisions (do not change)
-- Flutter (Dart), Android only. No web/iOS/desktop work.
+- Flutter (Dart), Android only. No iOS/desktop work. Exception: the app
+  must also run on the web (flutter build web) without errors. Phone-only
+  features are skipped on web with kIsWeb: student scan ("Scanning works
+  only in the phone app"), fingerprint, Android ID, GPS / Lock location.
+  Only exception: the web session screen reads the browser location as
+  the laptop BACKUP of a web class (save_laptop_location).
+  The phone app's behaviour must not change.
 - Backend is Supabase ONLY (Auth + PostgreSQL + RLS + RPC + Realtime).
   No Node/Express/MongoDB/Firebase.
 - Only the anon key in the app. NEVER the service_role key.
@@ -28,7 +34,8 @@ Tables:
   qr_expires_at, qr_prev_token, qr_prev_expires_at)
 - attendance(id, session_id, student_id, course_id, device_id,
   method 'qr'|'manual', marked_at,
-  status 'present'|'late'|'absent'|'excused', edited_by, edited_at, edit_reason)
+  status 'present'|'late'|'absent'|'excused', edited_by, edited_at, edit_reason,
+  distance_m, location_unverified)
   UNIQUE(session_id, student_id): ONE row per student per session.
   Partial unique index attendance_one_present_per_device ON (session_id,
   device_id) WHERE status IN ('present','late'): one phone can be PRESENT
@@ -131,15 +138,70 @@ Geofencing (sql/geofencing.sql, test: sql/test_geofencing.sql):
   attendance.distance_m (student's distance; null = no geofence).
 - start_session saves the teacher's location (new, running or resumed
   session); without a location (admin / web) the saved one is kept.
-- Web start (sql/web_start_no_geofence.sql, test
-  sql/test_web_start_no_geofence.sql): a teacher who sends NO location at
-  all (p_lat, p_lng, p_accuracy all null) may start the class; the session
-  has no teacher location, so the geofence (and the fake GPS check, which
-  is part of it) is skipped, like an admin session. The web app
-  (kIsWeb in session_screen) sends none (no badge is shown on web).
-  A partial / bad location is still refused. The
-  server cannot tell web from phone: "phone = location required" is
-  enforced by the phone app. Such sessions have teacher_lat = null.
+- Web start + location lock (sql/web_start_no_geofence.sql, then
+  sql/web_location_lock.sql; tests sql/test_web_location_lock.sql and
+  sql/test_web_start_no_geofence.sql):
+  - A TEACHER who sends NO location at all (web app; kIsWeb in
+    session_screen) may start the class. The session gets
+    sessions.location_pending = true (no geofence centre yet). The QR
+    still shows. If the session already has a saved location (resumed
+    phone class) it stays locked, not pending. A partial / bad location
+    is still refused. Admin without a location: never pending, no geofence.
+  - mark_attendance: ONE extra check right after the QR is accepted:
+    location_pending -> LOCATION_PENDING ("The teacher has not locked the
+    class location yet. Please wait and scan again."). Nothing saved, no
+    alert, phone not bound.
+  - lock_session_location(p_session_id, p_lat, p_lng, p_accuracy,
+    p_is_mock default false) -> LOCKED (+ accuracy) / NOT_ALLOWED (only
+    course teacher or admin) / SESSION_NOT_ACTIVE / MOCK_LOCATION /
+    LOCATION_REQUIRED / LOCATION_INACCURATE (> 100 m) / NOT_FOUND.
+    Saves teacher_lat/lng/accuracy, clears location_pending; then every
+    normal check applies (distance, fake GPS, accuracy, device binding).
+  - App: Teacher Home on the PHONE shows "Lock location" (instead of Start
+    Class) for a running class with location_pending (reloaded on open,
+    every minute, pull to refresh). The web session screen shows "Open the
+    app on your phone and tap Lock location." and then "Location locked
+    (±X m)". The phone sends a Realtime BROADCAST (channel
+    session-location-<id>, event "locked", no data); the web re-reads the
+    session from the server when it hears it, and also with every 30 s QR
+    refresh. sessions is NOT in the Realtime publication on purpose (it
+    holds qr_token).
+  - The server cannot tell web from phone: "phone = location required"
+    is enforced by the phone app.
+- Auto-lock + laptop backup + 3-minute fallback
+  (sql/web_location_fallback.sql, test sql/test_web_location_fallback.sql,
+  already run; the three older location tests still pass):
+  - Columns: sessions.location_pending_since (start of the 3 minutes; a
+    restart of a class that is already pending keeps it),
+    sessions.laptop_lat / laptop_lng / laptop_accuracy,
+    attendance.location_unverified (boolean, default false).
+  - session_location(p_session_id) (internal, app cannot call it) is the
+    ONE place that decides the mode: phone (centre from the phone, course
+    radius) / none (admin, no geofence) / pending (web, < 3 min since
+    pending -> LOCATION_PENDING) / laptop (>= 3 min, laptop accuracy
+    <= 500 m: centre = laptop, radius = course radius + laptop accuracy)
+    / unverified (>= 3 min, no usable laptop: no distance check, row saved
+    with location_unverified = true). The phone can still lock later:
+    from then on mode phone.
+  - mark_attendance uses it. QR / enrolled / already marked / device
+    binding first, unchanged; fake GPS (MOCK_LOCATION, HIGH alert) is
+    refused in phone / laptop / unverified. Response has
+    location_unverified. Alerts carry details.centre (the mode). A later
+    normal scan clears the flag on the same row.
+  - get_course_day_records returns location_unverified (true only for a
+    present / late row) -> orange "unverified" tag in Attendance Records
+    (and a Location column in the CSV).
+  - App, phone: Teacher Home locks a pending class AUTOMATICALLY while the
+    app is in the foreground (on open, on coming back, every minute),
+    without a permission dialog and silently on failure; the "Lock
+    location" button stays.
+  - App, web session screen: saves the browser location as the backup
+    (20 s limit), then shows "Waiting for your phone - backup in M:SS",
+    "Locked from phone (±X m)", "Using laptop location (±X m, radius Y m)"
+    or "Location not verified" (from get_session_location; re-read at the
+    end of the 3 minutes, with every QR refresh and on the phone's
+    Realtime "locked" signal). The phone session screen says "Locked from
+    phone (±X m)".
 - mark_attendance: all old checks first (QR/today, enrolled, already
   marked, proxy checks), then - only if the session has a teacher
   location - MOCK_LOCATION (HIGH alert), LOCATION_REQUIRED,
@@ -179,8 +241,18 @@ RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
   default null) -> {ok, code 'STARTED', session_id, token, expires_at, resumed}
   (the QR value is under the key "token", not "qr_token")
   A teacher who sends a location must send a usable one: LOCATION_REQUIRED /
-  LOCATION_INACCURATE (accuracy > 100 m). The admin and the web app start
+  LOCATION_INACCURATE (accuracy > 100 m). The web app sends none (class is
+  "location pending" until lock_session_location). The admin may start
   without one (no geofence for that class).
+- lock_session_location(p_session_id uuid, p_lat, p_lng, p_accuracy double
+  precision, p_is_mock boolean default false) -> {ok, code 'LOCKED', accuracy}
+- save_laptop_location(p_session_id uuid, p_lat, p_lng, p_accuracy double
+  precision) -> {ok, code 'SAVED', accuracy} / NOT_ALLOWED /
+  SESSION_NOT_ACTIVE / NOT_PENDING / LOCATION_REQUIRED / NOT_FOUND
+  (saved whatever the accuracy; used only by the fallback, <= 500 m)
+- get_session_location(p_session_id uuid) -> {ok, code 'OK', mode
+  'phone'|'pending'|'laptop'|'unverified'|'none', accuracy_m, radius_m,
+  laptop_accuracy_m, fallback_in_s (pending only)} (teacher / admin)
 - refresh_qr_token(p_session_id uuid) -> {ok, token, ...}   (teacher app calls every 30s)
 - mark_attendance(p_token text, p_device_id text, p_lat, p_lng, p_accuracy
   double precision default null, p_is_mock boolean default false) -> codes:
@@ -188,7 +260,8 @@ RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
   NOT_AUTHENTICATED, DEVICE_MULTI_STUDENT / DEVICE_MISMATCH /
   DEVICE_ALREADY_BOUND (all shown as "phone not registered" in the app),
   MOCK_LOCATION, LOCATION_REQUIRED, LOCATION_INACCURATE, OUT_OF_RANGE
-  (+ distance_m, radius_m).
+  (+ distance_m, radius_m), LOCATION_PENDING (web class not locked yet,
+  first 3 minutes only). MARKED also returns location_unverified.
   Row present/late -> ALREADY_MARKED; row absent/excused -> updated to
   present (MARKED); no row -> inserted (MARKED). DEVICE_MULTI_STUDENT only
   counts another student's present/late row with the same phone.
@@ -247,8 +320,10 @@ screens/{auth,student,teacher,admin}/, widgets/
   scan_qr_screen (biometric first) + scan_result_screen,
   my_attendance_screen (percentage per course, warning below 75%),
   history_screen, course_days_screen, student_announcements_screen
-- Teacher: teacher_home (today's classes, Start Class, alerts banner),
-  session_screen (QR refreshing every 30s, location lock, End button),
+- Teacher: teacher_home (today's classes, Start Class, alerts banner,
+  phone-only automatic lock + "Lock location" for a class running on the
+  web), session_screen (QR refreshing every 30s, location status, laptop
+  backup on web, End button),
   live_attendance_list (Realtime), manual_attendance_screen,
   (attendance records cards: "Mark all remaining as Present / Absent",
   "Class not held" / "Undo not held" on auto cards; day screen: one-tap

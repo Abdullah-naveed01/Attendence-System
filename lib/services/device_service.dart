@@ -1,4 +1,5 @@
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 // Everything about "this phone".
@@ -12,6 +13,7 @@ class DeviceService {
   // Returns the Android ID, or null if it could not be read.
   // (If it is null, the server answers NO_DEVICE_ID.)
   Future<String?> getAndroidId() async {
+    if (kIsWeb) return null; // a browser has no Android ID
     try {
       final id = await _channel.invokeMethod<String>('getAndroidId');
       if (id == null || id.isEmpty) return null;
@@ -25,6 +27,7 @@ class DeviceService {
 
   // A readable phone name like "Samsung SM-A515F" (only for display).
   Future<String> getPhoneName() async {
+    if (kIsWeb) return 'Web browser';
     try {
       final info = await DeviceInfoPlugin().androidInfo;
       return '${info.manufacturer} ${info.model}';
@@ -35,6 +38,7 @@ class DeviceService {
 
   // Opens this app's page in Android Settings (to allow the camera).
   Future<void> openAppSettings() async {
+    if (kIsWeb) return;
     try {
       await _channel.invokeMethod('openAppSettings');
     } catch (_) {

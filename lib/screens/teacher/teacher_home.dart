@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/date_format.dart';
@@ -10,6 +11,8 @@ import '../../models/profile.dart';
 import '../../models/timetable_slot.dart';
 import '../../services/auth_service.dart';
 import '../../services/course_service.dart';
+import '../../services/location_service.dart';
+import '../../services/session_service.dart';
 import '../../services/timetable_service.dart';
 import '../../widgets/alerts_button.dart';
 import '../../widgets/today_class_card.dart';
@@ -23,6 +26,10 @@ import 'teacher_announcements_screen.dart';
 // - the teacher's own courses with their weekly schedule below
 // "Start Class" is enabled only on the right day, from start_time to
 // end_time (Pakistan time). The server checks the same rule in start_session.
+// Phone only: a class started from the web waits for its location.
+// While the app is open (in the foreground) the phone locks it BY ITSELF
+// (checked on open, when the app comes back, and every minute). The card
+// also shows "Lock location" to do it by hand (lock_session_location).
 class TeacherHome extends StatefulWidget {
   final Profile profile;
   const TeacherHome({super.key, required this.profile});
@@ -31,7 +38,7 @@ class TeacherHome extends StatefulWidget {
   State<TeacherHome> createState() => _TeacherHomeState();
 }
 
-class _TeacherHomeState extends State<TeacherHome> {
+class _TeacherHomeState extends State<TeacherHome> with WidgetsBindingObserver {
   final _courseService = CourseService();
   final _timetableService = TimetableService();
 
@@ -43,17 +50,104 @@ class _TeacherHomeState extends State<TeacherHome> {
   // Re-check the clock every minute so buttons open and close on time.
   Timer? _clockTimer;
 
+  // Phone only: running classes of my courses (course id -> session),
+  // to show "Lock location" for a class started from the web.
+  final _sessionService = SessionService();
+  final _locationService = LocationService();
+  Map<String, ActiveSession> _active = {};
+  String? _lockingSessionId; // "Lock location" in progress
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
+      _loadActive(autoLock: true);
     });
+  }
+
+  // The app came back to the foreground: check at once (a class may have
+  // been started on the web meanwhile).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _loadActive(autoLock: true);
+  }
+
+  // Phone only. A failure here only hides the "Lock location" button.
+  // [autoLock] = true: then lock a waiting class automatically.
+  Future<void> _loadActive({bool autoLock = false}) async {
+    if (kIsWeb) return;
+    try {
+      final list = await _sessionService
+          .getActiveSessions(_courses.map((c) => c.id).toList());
+      if (!mounted) return;
+      setState(() => _active = {for (final s in list) s.courseId: s});
+    } catch (_) {
+      return; // keep the last list
+    }
+    if (autoLock) _autoLock();
+  }
+
+  // Automatic "Lock location": only while the app is in the foreground,
+  // one class at a time. If it fails (no permission, weak GPS) nothing is
+  // shown; it is tried again next minute and the button still works.
+  void _autoLock() {
+    if (_lockingSessionId != null) return;
+    // null = the app is just starting (it is on screen)
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    for (final session in _active.values) {
+      if (session.locationPending) {
+        _lockLocation(session, automatic: true);
+        return;
+      }
+    }
+  }
+
+  // "Lock location": this phone's location becomes the classroom position
+  // of the class running on the web. The server refuses fake GPS and an
+  // accuracy worse than 100 m.
+  // [automatic] = true: no permission dialog and no error messages.
+  Future<void> _lockLocation(ActiveSession session,
+      {bool automatic = false}) async {
+    setState(() => _lockingSessionId = session.id);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final location = await _locationService.getCurrentLocation(
+          askPermission: !automatic);
+      final accuracy = await _sessionService.lockLocation(session.id, location);
+      messenger.showSnackBar(SnackBar(
+        backgroundColor: Colors.green,
+        content: Text(automatic
+            ? 'Class location locked automatically (±${accuracy.round()} m)'
+            : 'Location locked (±${accuracy.round()} m)'),
+      ));
+    } on LocationProblem catch (problem) {
+      if (automatic) {
+        debugPrint('Automatic lock skipped: ${problem.message}');
+      } else {
+        messenger.showSnackBar(SnackBar(content: Text(problem.message)));
+      }
+    } catch (e) {
+      if (automatic) {
+        debugPrint('Automatic lock failed: $e');
+      } else {
+        messenger.showSnackBar(SnackBar(
+          backgroundColor: Colors.red,
+          content: Text('Could not lock location: ${friendlyError(e)}'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _lockingSessionId = null);
+      _loadActive(); // refresh the buttons (no new automatic try here)
+    }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clockTimer?.cancel();
     super.dispose();
   }
@@ -76,6 +170,7 @@ class _TeacherHomeState extends State<TeacherHome> {
             .toList();
         _loading = false;
       });
+      _loadActive(autoLock: true);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -104,10 +199,46 @@ class _TeacherHomeState extends State<TeacherHome> {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     }
+    _loadActive();
   }
 
   // "Start Class" button + a small line under it ("Opens Monday 08:30").
+  // Phone: a class started from the web that waits for its location shows
+  // "Lock location" instead.
   Widget _startButton(Course course, DateTime now) {
+    final active = _active[course.id];
+    if (!kIsWeb && active != null && active.locationPending) {
+      final locking = _lockingSessionId == active.id;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.orange,
+              foregroundColor: Colors.white,
+            ),
+            icon: locking
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.my_location),
+            label: const Text('Lock location'),
+            onPressed: _lockingSessionId == null
+                ? () => _lockLocation(active)
+                : null,
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Running on the web',
+            style: TextStyle(fontSize: 12, color: Colors.orange),
+          ),
+        ],
+      );
+    }
+
     final canStart = _canStart(course, now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,

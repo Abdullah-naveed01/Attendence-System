@@ -80,6 +80,16 @@ class ScanResultScreen extends StatelessWidget {
       case 'LOCATION_REQUIRED':
         return const _ResultStyle(Icons.location_off, Colors.orange,
             'Location needed', 'Turn on location and allow permission.', true);
+      // The class was started from the web and the teacher's phone has not
+      // locked the classroom location yet. Nothing was saved.
+      case 'LOCATION_PENDING':
+        return const _ResultStyle(
+            Icons.hourglass_top,
+            Colors.orange,
+            'Class location not locked yet',
+            'The teacher has not locked the class location yet. '
+                'Please wait a minute and scan again (at most 3 minutes).',
+            true);
       case 'LOCATION_INACCURATE':
         return const _ResultStyle(
             Icons.location_searching,
