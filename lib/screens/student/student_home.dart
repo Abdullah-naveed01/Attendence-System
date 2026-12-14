@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/date_format.dart';
@@ -10,12 +11,14 @@ import '../../core/rpc_error.dart';
 import '../../models/course.dart';
 import '../../models/profile.dart';
 import '../../models/timetable_slot.dart';
+import '../../providers/auth_provider.dart';
 import '../../services/announcement_service.dart';
-import '../../services/auth_service.dart';
 import '../../services/course_service.dart';
 import '../../services/timetable_service.dart';
+import '../../widgets/theme_toggle_button.dart';
 import '../../widgets/today_class_card.dart';
 import 'history_screen.dart';
+import 'leave_request_screen.dart';
 import 'my_attendance_screen.dart';
 import 'scan_qr_screen.dart';
 import 'student_announcements_screen.dart';
@@ -136,10 +139,11 @@ class _StudentHomeState extends State<StudentHome> {
       appBar: AppBar(
         title: const Text('My Courses'),
         actions: [
+          const ThemeToggleButton(),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
-            onPressed: () => AuthService().signOut(),
+            onPressed: () => context.read<AuthProvider>().signOut(),
           ),
         ],
       ),
@@ -205,6 +209,15 @@ class _StudentHomeState extends State<StudentHome> {
                   ? 'Announcements ($_newAnnouncements new)'
                   : 'Announcements'),
               onPressed: _openAnnouncements,
+            ),
+            const SizedBox(height: 12),
+
+            // Leave requests (works on the phone and on the web)
+            OutlinedButton.icon(
+              icon: const Icon(Icons.event_busy),
+              label: const Text('Request Leave'),
+              onPressed: () =>
+                  _open(LeaveRequestScreen(studentId: widget.profile.id)),
             ),
             const SizedBox(height: 24),
 

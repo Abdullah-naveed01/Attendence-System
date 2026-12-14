@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../models/profile.dart';
-import '../../services/auth_service.dart';
+import '../../providers/auth_provider.dart';
+import '../../widgets/theme_toggle_button.dart';
+import '../teacher/leave_requests_screen.dart';
 import 'admin_courses_screen.dart';
 import 'admin_students_screen.dart';
 import 'student_devices_screen.dart';
@@ -23,10 +26,11 @@ class AdminHome extends StatelessWidget {
       appBar: AppBar(
         title: const Text('Admin Dashboard'),
         actions: [
+          const ThemeToggleButton(),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
-            onPressed: () => AuthService().signOut(),
+            onPressed: () => context.read<AuthProvider>().signOut(),
           ),
         ],
       ),
@@ -62,6 +66,13 @@ class AdminHome extends StatelessWidget {
             title: 'Courses',
             subtitle: 'Classroom radius (geofence) per course',
             screen: const AdminCoursesScreen(),
+          ),
+          _toolCard(
+            context,
+            icon: Icons.event_busy,
+            title: 'Leave Requests',
+            subtitle: 'All courses: approve or reject',
+            screen: const LeaveRequestsScreen(),
           ),
         ],
       ),

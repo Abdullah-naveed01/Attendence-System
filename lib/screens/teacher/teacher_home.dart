@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/date_format.dart';
 import '../../core/pakistan_time.dart';
@@ -9,14 +10,17 @@ import '../../core/rpc_error.dart';
 import '../../models/course.dart';
 import '../../models/profile.dart';
 import '../../models/timetable_slot.dart';
-import '../../services/auth_service.dart';
+import '../../providers/auth_provider.dart';
 import '../../services/course_service.dart';
+import '../../services/leave_service.dart';
 import '../../services/location_service.dart';
 import '../../services/session_service.dart';
 import '../../services/timetable_service.dart';
 import '../../widgets/alerts_button.dart';
+import '../../widgets/theme_toggle_button.dart';
 import '../../widgets/today_class_card.dart';
 import 'attendance_records_screen.dart';
+import 'leave_requests_screen.dart';
 import 'session_screen.dart';
 import 'students_screen.dart';
 import 'teacher_announcements_screen.dart';
@@ -57,14 +61,19 @@ class _TeacherHomeState extends State<TeacherHome> with WidgetsBindingObserver {
   Map<String, ActiveSession> _active = {};
   String? _lockingSessionId; // "Lock location" in progress
 
+  // Badge: pending leave requests of my courses.
+  final _leaveService = LeaveService();
+  int _pendingLeaves = 0;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _load();
+    _load(); // also loads the leave badge
     _clockTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
       _loadActive(autoLock: true);
+      _loadPendingLeaves();
     });
   }
 
@@ -72,7 +81,28 @@ class _TeacherHomeState extends State<TeacherHome> with WidgetsBindingObserver {
   // been started on the web meanwhile).
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _loadActive(autoLock: true);
+    if (state == AppLifecycleState.resumed) {
+      _loadActive(autoLock: true);
+      _loadPendingLeaves();
+    }
+  }
+
+  // The badge is only a hint; the Leave Requests screen shows errors.
+  Future<void> _loadPendingLeaves() async {
+    try {
+      final count = await _leaveService.countPending();
+      if (mounted) setState(() => _pendingLeaves = count);
+    } catch (e) {
+      debugPrint('Could not count leave requests: $e');
+    }
+  }
+
+  Future<void> _openLeaveRequests() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const LeaveRequestsScreen()),
+    );
+    _loadPendingLeaves();
   }
 
   // Phone only. A failure here only hides the "Lock location" button.
@@ -157,6 +187,7 @@ class _TeacherHomeState extends State<TeacherHome> with WidgetsBindingObserver {
       _loading = true;
       _error = null;
     });
+    _loadPendingLeaves();
 
     try {
       final courses = await _courseService.getTeacherCourses(widget.profile.id);
@@ -270,6 +301,15 @@ class _TeacherHomeState extends State<TeacherHome> with WidgetsBindingObserver {
         actions: [
           const AlertsButton(),
           IconButton(
+            icon: Badge(
+              isLabelVisible: _pendingLeaves > 0,
+              label: Text('$_pendingLeaves'),
+              child: const Icon(Icons.event_busy),
+            ),
+            tooltip: 'Leave Requests',
+            onPressed: _openLeaveRequests,
+          ),
+          IconButton(
             icon: const Icon(Icons.fact_check_outlined),
             tooltip: 'Attendance Records',
             onPressed: () => Navigator.push(
@@ -305,10 +345,11 @@ class _TeacherHomeState extends State<TeacherHome> with WidgetsBindingObserver {
               ),
             ),
           ),
+          const ThemeToggleButton(),
           IconButton(
             icon: const Icon(Icons.logout),
             tooltip: 'Logout',
-            onPressed: () => AuthService().signOut(),
+            onPressed: () => context.read<AuthProvider>().signOut(),
           ),
         ],
       ),

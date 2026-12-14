@@ -1,4 +1,7 @@
 -- =====================================================================
+-- (Updated for geofencing / web start: the teacher starts the class WITH
+--  a location and students scan with a location. Without one the class
+--  would be "location pending" and every scan LOCATION_PENDING.)
 -- TEST for attendance_latest_wins.sql   (rolls back - NOTHING IS KEPT)
 -- Run AFTER attendance_latest_wins.sql.
 -- The DO block ENDS WITH AN ERROR ON PURPOSE: that undoes everything it
@@ -70,13 +73,13 @@ begin
             least((pk_now + interval '30 minutes')::time, time '23:59:00'));
 
   perform pg_temp.act_as(t_a);
-  r := public.start_session(c);
+  r := public.start_session(c, 31.5204, 74.3587, 10);
   sess := (r->>'session_id')::uuid; tok := r->>'token';
   report := report || pg_temp.chk('0. teacher starts class', r->>'code' = 'STARTED', r->>'code');
 
   -- 1. Student scans -> present
   perform pg_temp.act_as(s1);
-  r := public.mark_attendance(tok, 'ZZ-PHONE-1');
+  r := public.mark_attendance(tok, 'ZZ-PHONE-1', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db(); st := pg_temp.row_of(s1, c);
   report := report || pg_temp.chk('1. scan -> MARKED, present',
     r->>'code' = 'MARKED' and st = 'rows=1 present/qr/not-edited', r->>'code' || ' | ' || st);
@@ -92,7 +95,7 @@ begin
 
   -- 3. Student scans again -> MARKED, SAME row back to present
   perform pg_temp.act_as(s1);
-  r := public.mark_attendance(tok, 'ZZ-PHONE-1');
+  r := public.mark_attendance(tok, 'ZZ-PHONE-1', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db(); st := pg_temp.row_of(s1, c);
   select count(*) into n from attendance where course_id = c and status in ('present', 'late');
   report := report || pg_temp.chk('3. scan after absent -> MARKED, same row present, present count 1',
@@ -103,7 +106,7 @@ begin
 
   -- 4. Scan once more -> ALREADY_MARKED, nothing changes
   perform pg_temp.act_as(s1);
-  r := public.mark_attendance(tok, 'ZZ-PHONE-1');
+  r := public.mark_attendance(tok, 'ZZ-PHONE-1', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db(); st := pg_temp.row_of(s1, c);
   report := report || pg_temp.chk('4. scan again -> ALREADY_MARKED, no change',
     r->>'code' = 'ALREADY_MARKED' and st = 'rows=1 present/qr/not-edited', r->>'code' || ' | ' || st);
@@ -113,7 +116,7 @@ begin
   r := public.edit_attendance(sess, s2, 'late', null);           -- create a row ...
   r := public.edit_attendance(sess, s2, 'absent', null);         -- ... and set it absent
   perform pg_temp.act_as(s2);
-  r := public.mark_attendance(tok, 'ZZ-PHONE-1');
+  r := public.mark_attendance(tok, 'ZZ-PHONE-1', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db(); st := pg_temp.row_of(s2, c);
   report := report || pg_temp.chk('5. student2 (absent) on student1''s phone -> blocked, stays absent',
     r->>'code' in ('DEVICE_MULTI_STUDENT', 'DEVICE_ALREADY_BOUND', 'DEVICE_MISMATCH')
@@ -124,7 +127,7 @@ begin
 
   -- 6. student2 with own phone -> present
   perform pg_temp.act_as(s2);
-  r := public.mark_attendance(tok, 'ZZ-PHONE-2');
+  r := public.mark_attendance(tok, 'ZZ-PHONE-2', 31.5204, 74.3587, 10, false);
   perform pg_temp.act_as_db(); st := pg_temp.row_of(s2, c);
   report := report || pg_temp.chk('6. student2 own phone -> MARKED, present',
     r->>'code' = 'MARKED' and st = 'rows=1 present/qr/not-edited', r->>'code' || ' | ' || st);

@@ -96,6 +96,27 @@ Tables:
   The optional daily cleanup job (PART 2 of that file) is NOT installed:
   expired rows stay in the table but are hidden from students.
 
+- leave_requests(id, student_id, course_id, date, reason 10-300 chars,
+  status 'pending'|'approved'|'rejected'|'cancelled', teacher_comment
+  <= 300, reviewed_by, reviewed_at, created_at) (sql/leave_requests.sql,
+  test sql/test_leave_requests.sql, already run).
+  Partial unique index leave_requests_one_active ON (student_id,
+  course_id, date) WHERE status IN ('pending','approved'): one active
+  request per student / course / date (rejected / cancelled do not block).
+  RLS: select only (student own, course teacher, admin all); the app has
+  NO insert / update / delete: everything through the RPCs below.
+  Date (Pakistan date): today - 3 .. today + 14 and a class day of the
+  course (timetable weekday or an existing session), else NO_CLASS_ON_DATE.
+  Approve -> attendance 'excused' through edit_attendance (reason "Leave
+  approved", edited_by = reviewer) ONLY if the student is absent or not
+  marked that day; present / late / excused are never changed ("KEPT").
+  No class yet -> "WAITING": trigger sessions_apply_approved_leaves
+  (apply_approved_leaves(), AFTER INSERT or UPDATE OF not_held on
+  sessions) applies it when the class is created (Start Class or the auto
+  card) or when "Class not held" is undone - same rule (absent -> excused,
+  no row -> new excused row, nothing else touched). A later scan or
+  teacher edit still wins.
+
 Edge Function manage-teacher (supabase/functions/manage-teacher/index.ts):
 admin-only (uses service_role on the server only). Actions: create / remove
 teacher, add_student, enroll_all, delete_student.
@@ -281,6 +302,19 @@ RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
 - set_class_not_held(p_session_id uuid, p_not_held boolean) -> UPDATED /
   NOT_AUTO_CREATED
 - reset_device(p_student_id uuid) -> {ok}
+- submit_leave_request(p_course_id uuid, p_date date, p_reason text)
+  -> CREATED (+ id) / NOT_STUDENT / NOT_ENROLLED / INVALID_DATE /
+  INVALID_REASON / NO_CLASS_ON_DATE / DUPLICATE   (student)
+- cancel_leave_request(p_request_id uuid) -> CANCELLED / NOT_PENDING /
+  NOT_FOUND   (student, own pending only)
+- review_leave_request(p_request_id uuid, p_approve boolean, p_comment
+  text default null) -> REJECTED / APPROVED + attendance 'CREATED' |
+  'UPDATED' | 'KEPT' (+ current_status) | 'WAITING' | 'CLASS_NOT_HELD' |
+  'NOT_ENROLLED'; NOT_ALLOWED / NOT_PENDING / INVALID_COMMENT / NOT_FOUND
+  (course teacher or admin)
+- get_my_leave_requests() / get_leave_requests() (teacher own courses,
+  admin all; pending first) / count_pending_leave_requests() -> integer
+  (output column for the date is leave_date)
 
 Device id = Android ID (Settings.Secure.ANDROID_ID), not MAC address.
 device_info_plus no longer exposes it, so it is read through a small
@@ -303,7 +337,17 @@ sql/teachers_timetable_lock.sql.
 
 ## Packages already installed
 supabase_flutter, device_info_plus, mobile_scanner, qr_flutter, local_auth,
-shared_preferences, geolocator
+shared_preferences, geolocator, provider
+
+## State management (docs/state_management.md)
+Provider (ChangeNotifier), wrapped with MultiProvider in main.dart:
+- AuthProvider (lib/providers/auth_provider.dart): the logged-in Profile /
+  role; RoleRouter loads it after login (context.watch), cleared on
+  logout; Logout buttons call context.read<AuthProvider>().signOut().
+- ThemeProvider (lib/providers/theme_provider.dart): light / dark
+  ThemeData, saved in shared_preferences ('theme_mode'); moon / sun
+  ThemeToggleButton in every role's Home app bar.
+Screen-local state stays setState; services hold no state.
 
 ## Android setup needed
 - AndroidManifest: INTERNET, CAMERA, USE_BIOMETRIC, ACCESS_FINE_LOCATION,
@@ -311,7 +355,7 @@ shared_preferences, geolocator
 - MainActivity must extend FlutterFragmentActivity (for local_auth)
 
 ## Folder structure (lib/)
-main.dart, core/, models/, services/,
+main.dart, core/, models/, providers/, services/,
 screens/{auth,student,teacher,admin}/, widgets/
 
 ## Screens (built)
@@ -319,7 +363,9 @@ screens/{auth,student,teacher,admin}/, widgets/
 - Student: student_home (Scan QR button, today's classes, courses),
   scan_qr_screen (biometric first) + scan_result_screen,
   my_attendance_screen (percentage per course, warning below 75%),
-  history_screen, course_days_screen, student_announcements_screen
+  history_screen, course_days_screen, student_announcements_screen,
+  leave_request_screen ("Request Leave" button on Student Home: form +
+  my requests, cancel a pending one; date picker offers only class days)
 - Teacher: teacher_home (today's classes, Start Class, alerts banner,
   phone-only automatic lock + "Lock location" for a class running on the
   web), session_screen (QR refreshing every 30s, location status, laptop
@@ -331,11 +377,16 @@ screens/{auth,student,teacher,admin}/, widgets/
   both "Mark all remaining" buttons; lib/widgets/mark_remaining.dart),
   alerts_screen + alert_detail_screen (high severity in red, mark as read),
   attendance_records_screen + attendance_day_screen, students_screen,
-  teacher_announcements_screen
+  teacher_announcements_screen, leave_requests_screen (pending on top,
+  Approve / Reject with optional comment; badge with the pending count
+  on Teacher Home, refreshed on open / every minute / on return; also
+  opened from the admin dashboard "Leave Requests" card, all courses).
+  Leave code: lib/models/leave_request.dart, lib/services/leave_service.dart,
+  lib/widgets/leave_status_chip.dart
 - Admin: admin_home (dashboard), teachers_screen + add_teacher_screen,
   admin_students_screen + add_student_screen (enroll, reset phone, delete),
   student_devices_screen (Reset Device), admin_courses_screen (geofence
-  radius only). No Alerts for the admin: proxy alerts are for the
+  radius only), Leave Requests (reuses the teacher screen). No Alerts for the admin: proxy alerts are for the
   course's teacher only.
 - Not built: a Profile screen, admin Users/Roles and Enrollments screens.
 
