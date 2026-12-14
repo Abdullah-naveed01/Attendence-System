@@ -61,6 +61,8 @@ String rpcMessage(String code) {
       return 'The class is still running. End it first.';
     case 'NOT_AUTO_CREATED':
       return 'Only a class that was never started can be marked "not held".';
+    case 'NO_STUDENTS':
+      return 'No students selected.';
     default:
       return 'Server error: $code';
   }

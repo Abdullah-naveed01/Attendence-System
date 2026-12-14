@@ -11,6 +11,7 @@ import '../../models/course.dart';
 import '../../services/attendance_records_service.dart';
 import '../../services/course_service.dart';
 import '../../services/live_attendance_service.dart';
+import '../../widgets/mark_remaining.dart';
 import '../../widgets/stat_card.dart';
 import '../../widgets/state_views.dart';
 import '../../widgets/status_chip.dart';
@@ -24,7 +25,8 @@ import 'attendance_day_screen.dart';
 // students see. A class that was never started gets an automatic card
 // ("Class not started – mark manually"); the teacher can mark it
 // "Class not held" (hidden from students, not counted). Each card has
-// "Mark all remaining as Absent" while students are still not marked.
+// "Mark all remaining as Present / Absent" while students are still not
+// marked (only after the class ended).
 class AttendanceRecordsScreen extends StatefulWidget {
   final String teacherId;
   const AttendanceRecordsScreen({super.key, required this.teacherId});
@@ -302,44 +304,16 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
     );
   }
 
-  // ---------- "Mark all remaining as Absent" ----------
-  Future<void> _markRemainingAbsent(ClassDay day) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Mark all remaining as Absent?'),
-        content: Text('${day.notMarkedCount} student'
-            '${day.notMarkedCount == 1 ? '' : 's'} not marked on '
-            '${formatDate(day.date)} will be marked Absent.\n\n'
-            'You can still change any student later.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Mark Absent'),
-          ),
-        ],
-      ),
+  // ---------- "Mark all remaining as Present / Absent" ----------
+  Future<void> _markRemaining(ClassDay day, String status) async {
+    final saved = await confirmMarkRemaining(
+      context,
+      sessionId: day.sessionId,
+      date: day.date,
+      notMarkedCount: day.notMarkedCount,
+      status: status,
     );
-    if (yes != true || !mounted) return;
-
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final count = await _service.markRemainingAbsent(day.sessionId);
-      messenger.showSnackBar(SnackBar(
-        content: Text('$count student${count == 1 ? '' : 's'} marked Absent.'),
-      ));
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(
-        backgroundColor: AppColors.danger,
-        content: Text('Could not save: ${friendlyError(e)}'),
-      ));
-    }
-    _loadDays(silent: true);
+    if (saved) _loadDays(silent: true); // refresh the counts right away
   }
 
   // ---------- "Class not held" (only for cards of classes never started) ----------
@@ -397,7 +371,8 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
       ].join('\n');
     }
 
-    final canMarkAbsent =
+    // Only after the class ended, and only while someone is not marked
+    final canMarkRemaining =
         !day.isActive && !day.notHeld && day.notMarkedCount > 0;
 
     return Card(
@@ -419,7 +394,7 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                 : const Icon(Icons.chevron_right),
             onTap: () => _openDay(day),
           ),
-          if (canMarkAbsent || day.autoCreated)
+          if (canMarkRemaining || day.autoCreated)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
               child: Wrap(
@@ -432,14 +407,22 @@ class _AttendanceRecordsScreenState extends State<AttendanceRecordsScreen> {
                       label: Text(day.notHeld ? 'Undo not held' : 'Class not held'),
                       onPressed: () => _setNotHeld(day, !day.notHeld),
                     ),
-                  if (canMarkAbsent)
+                  if (canMarkRemaining) ...[
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                          foregroundColor: AppColors.success),
+                      icon: const Icon(Icons.how_to_reg_outlined),
+                      label: const Text('Mark all remaining as Present'),
+                      onPressed: () => _markRemaining(day, 'present'),
+                    ),
                     TextButton.icon(
                       style: TextButton.styleFrom(
                           foregroundColor: AppColors.danger),
                       icon: const Icon(Icons.person_off_outlined),
                       label: const Text('Mark all remaining as Absent'),
-                      onPressed: () => _markRemainingAbsent(day),
+                      onPressed: () => _markRemaining(day, 'absent'),
                     ),
+                  ],
                 ],
               ),
             ),

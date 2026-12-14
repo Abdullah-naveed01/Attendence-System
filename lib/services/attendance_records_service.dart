@@ -54,14 +54,41 @@ class AttendanceRecordsService {
     _check(data);
   }
 
+  // One status for many students of one class day, in one server
+  // transaction (same rules as editAttendance; all or nothing).
+  // Returns how many students were saved.
+  Future<int> bulkSetAttendance({
+    required String sessionId,
+    required List<String> studentIds,
+    required String status,
+  }) async {
+    final data = await supabase.rpc('bulk_set_attendance', params: {
+      'p_session_id': sessionId,
+      'p_student_ids': studentIds,
+      'p_status': status,
+    });
+    _check(data);
+    return _count(data);
+  }
+
   // Every student still "Not marked" on that class day becomes Absent.
   // Returns how many students were marked absent.
   Future<int> markRemainingAbsent(String sessionId) async {
     final data = await supabase
         .rpc('mark_remaining_absent', params: {'p_session_id': sessionId});
     _check(data);
-    return ((data as Map)['count'] as num? ?? 0).toInt();
+    return _count(data);
   }
+
+  // Same, but the not-marked students become Present.
+  Future<int> markRemainingPresent(String sessionId) async {
+    final data = await supabase
+        .rpc('mark_remaining_present', params: {'p_session_id': sessionId});
+    _check(data);
+    return _count(data);
+  }
+
+  static int _count(Object? data) => ((data as Map)['count'] as num? ?? 0).toInt();
 
   // "Class not held" on an auto card (or undo it). The class is then
   // hidden from students and not counted. Nothing is deleted.

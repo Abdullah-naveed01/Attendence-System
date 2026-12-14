@@ -186,6 +186,14 @@ RPC functions (call with supabase.rpc, all return JSON {ok, code, ...}):
 - edit_attendance(p_session_id, p_student_id, p_status, p_reason)
   -> UPDATED / CREATED / CLASS_NOT_HELD / NOT_ALLOWED / NOT_ENROLLED
 - mark_remaining_absent(p_session_id uuid) -> {ok, code 'MARKED_ABSENT', count}
+- mark_remaining_present(p_session_id uuid) -> {ok, code 'MARKED_PRESENT', count}
+  (same rules as mark_remaining_absent: only after the class ended)
+- bulk_set_attendance(p_session_id uuid, p_student_ids uuid[], p_status text,
+  p_reason text default null) -> {ok, code 'SAVED', count} / NOT_ALLOWED /
+  CLASS_NOT_HELD / NOT_ENROLLED / INVALID_STATUS / NO_STUDENTS / NOT_FOUND
+  (sql/bulk_attendance.sql, test sql/test_bulk_attendance.sql). One
+  transaction; calls edit_attendance for each student, so the rules are the
+  same. All students are checked first: one not enrolled -> nothing saved.
 - check_auto_sessions() -> {ok, code 'CHECKED', created} (teacher/admin)
 - set_class_not_held(p_session_id uuid, p_not_held boolean) -> UPDATED /
   NOT_AUTO_CREATED
@@ -232,8 +240,10 @@ screens/{auth,student,teacher,admin}/, widgets/
 - Teacher: teacher_home (today's classes, Start Class, alerts banner),
   session_screen (QR refreshing every 30s, location lock, End button),
   live_attendance_list (Realtime), manual_attendance_screen,
-  (attendance records cards: "Mark all remaining as Absent",
-  "Class not held" / "Undo not held" on auto cards),
+  (attendance records cards: "Mark all remaining as Present / Absent",
+  "Class not held" / "Undo not held" on auto cards; day screen: one-tap
+  P / L / A / E per student, long-press multi-select with a bottom bar,
+  both "Mark all remaining" buttons; lib/widgets/mark_remaining.dart),
   alerts_screen + alert_detail_screen (high severity in red, mark as read),
   attendance_records_screen + attendance_day_screen, students_screen,
   teacher_announcements_screen
