@@ -87,7 +87,7 @@ The student's attendance: marking by QR, and reading their own records.
 | Method | What it does | Feature | Table / RPC | R/W |
 |---|---|---|---|---|
 | `markAttendance(token, deviceId, {location})` | Sends QR token, Android ID and location; the server checks everything | RPC | `mark_attendance` | W |
-| `getMyLastAttendance()` | Course / teacher / time of the last mark (null on error) | RPC | `get_my_last_attendance` (**not installed**, see 4.5) | R |
+| `getMyLastAttendance()` | Course / teacher / time of the last mark (null on error) | RPC | `get_my_last_attendance` | R |
 | `getMyCourseDays(courseId)` | One entry per class day with status | RPC | `get_my_course_days` | R |
 | `getMySummary()` | Percentage numbers per enrolled course | RPC | `get_my_attendance_summary` | R |
 | `getMyHistory(courseId)` | Class history of one course | RPC | `get_my_course_history` | R |
@@ -426,6 +426,8 @@ Both views use `security_invoker = true`, so the reader's RLS rules apply.
 | `get_my_attendance_summary` | — | table (course_id, course_name, course_code, total_sessions, attended_sessions, not_marked_count) | yes | logged in |
 | `get_my_announcements` | — | table (id, course_id, course_code, course_name, title, message, teacher_name, created_at, expires_at) | yes | logged in |
 | `course_report` | `p_course_id uuid, p_from, p_to timestamptz` | table (student_id, full_name, email, total_sessions, present_count, percentage) | no (RLS applies) | logged in (not used by the app) |
+| `get_my_last_attendance` | — | table (course_code, course_name, teacher_name, marked_at) — the student's newest attendance row | yes | logged in (own rows only) |
+| `admin_delete_student` | `p_student_id uuid` | jsonb (`DELETED` + `attendance_deleted` / `NOT_A_STUDENT` / `NOT_FOUND`) | yes | **service_role only** (called by the `rapid-task` Edge Function) |
 | `my_role` | — | text | yes | logged in (helper for RLS) |
 | `teaches_course` | `p_course_id uuid` | boolean | yes | logged in (helper for RLS) |
 | `teaches_student` | `p_student_id uuid` | boolean | yes | logged in (helper for RLS) |
@@ -460,10 +462,12 @@ location lock uses a **broadcast** channel (`session-location-<id>`, no data) in
 | `ai-insights` | not on `main` | no | Deployed earlier; not called by the app on `main` |
 
 > **Note:** `delete_student` calls the SQL function `admin_delete_student`
-> (`sql/admin_students.sql`), which is **not present in the database** at
-> the time of writing, so deleting a student currently fails on the server.
-> Likewise `get_my_last_attendance` (`sql/last_attendance_info.sql`) is not
-> installed; the app handles that error and simply shows no class details.
+> (`sql/admin_students.sql`). It deletes the student's attendance,
+> enrollments, profile and login account in one transaction (leave requests
+> go by cascade; `audit_logs` rows are kept with the account columns set to
+> NULL). `sql/admin_students.sql` and `sql/last_attendance_info.sql` were
+> installed on 2026-12-14 and tested with
+> `sql/test_admin_delete_and_last_attendance.sql` (28/28 PASS, rolled back).
 
 ---
 

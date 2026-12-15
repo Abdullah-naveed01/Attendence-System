@@ -284,11 +284,10 @@ Read from `RPC get_my_last_attendance()` (`sql/last_attendance_info.sql`).
 | `MarkedClass({...})` | Constructor (all fields required). |
 | `factory MarkedClass.fromMap(Map)` | Builds from a `get_my_last_attendance` row. |
 
-> Note (checked on 2026-12-14): the function `get_my_last_attendance` does
-> **not** exist in the Supabase database; `sql/last_attendance_info.sql`
-> has not been run. `AttendanceService.getMyLastAttendance()` catches the
-> error and returns null, so the result screen currently never shows
-> these details.
+> Note: `sql/last_attendance_info.sql` was installed on 2026-12-14 (test:
+> `sql/test_admin_delete_and_last_attendance.sql`). If the call fails,
+> `AttendanceService.getMyLastAttendance()` still catches the error and
+> returns null, and the result screen simply shows no class details.
 
 ---
 
@@ -466,7 +465,7 @@ In words:
 | `StudentDay` | RPC `get_my_course_days` → view `student_daily_attendance` | `AttendanceService.getMyCourseDays` |
 | `SessionRecord` | RPC `get_my_course_history` → view `student_daily_attendance` | `AttendanceService` (course history) |
 | `CourseAttendance` | RPC `get_my_attendance_summary` → `enrollments` + `courses` + view `student_daily_attendance` | `AttendanceService.getMySummary` |
-| `MarkedClass` | RPC `get_my_last_attendance` → `attendance` + `courses` + `profiles` (**function not installed**, see 2.7) | `AttendanceService.getMyLastAttendance` |
+| `MarkedClass` | RPC `get_my_last_attendance` → `attendance` + `courses` + `profiles` | `AttendanceService.getMyLastAttendance` |
 | `StudentSummary` | tables `profiles` + `enrollments` | `AdminStudentService` |
 | `TeacherSummary` | tables `profiles` + `courses` | `TeacherAdminService` |
 | `NewCourseInput` | — (sent to Edge Function `manage-teacher`, which writes `courses`) | `TeacherAdminService` |

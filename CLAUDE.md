@@ -123,7 +123,11 @@ teacher, add_student, enroll_all, delete_student.
 Deployed in Supabase under the name "rapid-task" (dashboard random name).
 App calls it through lib/core/admin_function.dart (callAdminFunction).
 Needs sql/admin_teachers.sql (courses.teacher_id nullable) and
-sql/admin_students.sql (admin_delete_student, callable only by service_role).
+sql/admin_students.sql (admin_delete_student, callable only by service_role;
+installed, test sql/test_admin_delete_and_last_attendance.sql).
+sql/last_attendance_info.sql (installed): get_my_last_attendance() ->
+(course_code, course_name, teacher_name, marked_at) of the student's newest
+attendance row; used by the scan result screen.
 Removing a teacher unassigns courses, keeps attendance.
 All students are in one class: add_student / enroll_all enroll a student in
 every course that has a timetable slot ("class courses").
